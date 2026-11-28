@@ -128,7 +128,7 @@ describe('ComplaintsScreen', () => {
     await fireEvent.press(screen.getByRole('button', { name: 'Línea:: Seleccionar línea' }));
     await fireEvent.press(screen.getByRole('radio', { name: 'Línea 7A' }));
     await fireEvent.press(screen.getByRole('radio', { name: '4 de 5: Bueno' }));
-    await fireEvent.press(screen.getByRole('button', { name: 'Ruta (opcional):: Sin especificar' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Ruta:: Sin especificar' }));
     await fireEvent.press(await screen.findByRole('radio', { name: '7A - Centro' }));
     await fireEvent.press(screen.getByRole('button', { name: 'Enviar reclamo' }));
 

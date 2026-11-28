@@ -45,7 +45,7 @@ export function validateComplaint(form: ComplaintFormValues): string | null {
   }
   // El backend deriva la empresa responsable a partir del bus o la ruta.
   if (!form.busId && !form.routeId) {
-    return 'Selecciona un bus o una ruta para identificar la empresa responsable';
+    return 'Elige un bus o una ruta para identificar a la empresa responsable.';
   }
   return null;
 }
@@ -215,10 +215,11 @@ export function ComplaintForm({ visible, onClose, onCreated }: ComplaintFormProp
               })}
               {form.rating > 0 ? <Text style={styles.ratingLabel}>{RATING_LABELS[form.rating - 1]}</Text> : null}
             </View>
-            <SelectField label="Bus (opcional):" value={form.busId} options={busOptions} onChange={set('busId')} />
-            <SelectField label="Ruta (opcional):" value={form.routeId} options={routeOptions} onChange={set('routeId')} />
+            <Text style={styles.sectionLabel}>Servicio relacionado (elige al menos uno)</Text>
+            <SelectField label="Bus:" value={form.busId} options={busOptions} onChange={set('busId')} />
+            <SelectField label="Ruta:" value={form.routeId} options={routeOptions} onChange={set('routeId')} />
             <Text style={styles.hint}>
-              Selecciona al menos un bus o una ruta: así identificamos a la empresa responsable del reclamo.
+              Requerido: elige un bus o una ruta para identificar a la empresa responsable.
             </Text>
             <TextField
               label="Descripción"

@@ -2,7 +2,7 @@ import * as SecureStore from 'expo-secure-store';
 
 import { saveTokens } from '../../storage/tokenStorage';
 import { authHeaderOf, fakeResponse, installFetchMock, type FetchMock } from '../../test-utils/http';
-import { fetchNearbyStops } from '../stopsApi';
+import { fetchAllStops, fetchNearbyStops } from '../stopsApi';
 
 const mockStore = SecureStore as unknown as { __reset: () => void };
 let fetchMock: FetchMock;
@@ -22,7 +22,7 @@ describe('fetchNearbyStops', () => {
     await fetchNearbyStops(query);
 
     const url = new URL(fetchMock.mock.calls[0][0]);
-    expect(url.pathname).toMatch(/\/integrations\/micro\/stops$/);
+    expect(url.pathname).toMatch(/\/mapinfo\/micro\/stops$/);
     expect(Object.fromEntries(url.searchParams)).toEqual({ lat: '-38.735912', long: '-72.590446', radius_m: '1000', limit: '50' });
     expect(authHeaderOf(fetchMock, 0)).toBe('Bearer access-1');
   });
@@ -72,5 +72,17 @@ describe('fetchNearbyStops', () => {
   it('propaga el error del backend (ej. microservicio caído)', async () => {
     fetchMock.mockResolvedValueOnce(fakeResponse({ status: 503, body: { error: 'micro service unavailable' } }));
     await expect(fetchNearbyStops(query)).rejects.toMatchObject({ status: 503 });
+  });
+});
+
+describe('fetchAllStops', () => {
+  it('consulta los paraderos en el endpoint público del mapa', async () => {
+    fetchMock.mockResolvedValueOnce(fakeResponse({ body: { stops: [], total: 0 } }));
+
+    await fetchAllStops();
+
+    const url = new URL(fetchMock.mock.calls[0][0]);
+    expect(url.pathname).toMatch(/\/mapinfo\/micro\/stops$/);
+    expect(url.searchParams.get('limit')).toBe('1000');
   });
 });

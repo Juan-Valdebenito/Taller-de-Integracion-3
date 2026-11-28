@@ -83,7 +83,7 @@ describe('RegisterScreen', () => {
     await render(<RegisterScreen />);
 
     expect(screen.getByRole('header', { name: 'Crear cuenta' })).toBeTruthy();
-    expect(screen.getByText('Tus datos son sanitizados y tu contraseña es hasheada con bcrypt')).toBeTruthy();
+    expect(screen.getByText('Crea una cuenta para planificar viajes y gestionar reclamos.')).toBeTruthy();
     expect(screen.getByLabelText('Nombre Completo').props.placeholder).toBe('Juan Valdebenito');
     expect(screen.getByLabelText('Correo electrónico').props.placeholder).toBe('juan@ejemplo.cl');
     expect(screen.getByLabelText(PASSWORD_LABEL).props.placeholder).toBe('Al menos 8 caracteres...');
@@ -91,7 +91,7 @@ describe('RegisterScreen', () => {
     expect(screen.getByText(/¿Ya tienes cuenta\?/)).toBeTruthy();
   });
 
-  it('mientras registra muestra "Registrando y Protegiendo Datos..."', async () => {
+  it('mientras registra muestra "Creando cuenta..."', async () => {
     let finish!: () => void;
     signUp.mockImplementation(() => new Promise<void>((resolve) => (finish = resolve)));
     await render(<RegisterScreen />);
@@ -99,7 +99,7 @@ describe('RegisterScreen', () => {
     // Sin await: el registro queda pendiente hasta finish().
     const pressing = submit();
 
-    expect(await screen.findByRole('button', { name: 'Registrando y Protegiendo Datos...' })).toBeDisabled();
+    expect(await screen.findByRole('button', { name: 'Creando cuenta...' })).toBeDisabled();
     await act(async () => finish());
     await pressing;
   });
