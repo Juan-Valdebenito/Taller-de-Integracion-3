@@ -222,14 +222,22 @@ export function RecommendedTripPlanner() {
   const [planError, setPlanError] = useState('');
   const [collapsed, setCollapsed] = useState(false);
 
-  // Cargar paraderos al montar
-  useEffect(() => {
-    fetchAllStops()
-      .then((data) => setStops(data.sort((a, b) => a.name.localeCompare(b.name, 'es'))))
-      .catch(() => setStopsError('No se pudieron cargar los paraderos.'));
-    fetchWeatherTelemetry()
-      .then(setWeather)
-      .catch(() => setWeatherError('No se pudo consultar el clima actual.'));
+  const loadStops = useCallback(async () => {
+    setStopsLoading(true);
+    setStopsError('');
+    try {
+      const data = await fetchAllStops();
+      setStops(data.sort((a, b) => a.name.localeCompare(b.name, 'es')));
+    } catch (error) {
+      const status = (error as { response?: { status?: number } } | null)?.response?.status;
+      setStopsError(
+        status === 503
+          ? 'El servicio de paraderos no está disponible en este momento.'
+          : 'No se pudieron cargar los paraderos.',
+      );
+    } finally {
+      setStopsLoading(false);
+    }
   }, []);
 
   // Cargar paraderos y clima al montar
@@ -237,7 +245,7 @@ export function RecommendedTripPlanner() {
     void loadStops();
     fetchWeatherTelemetry()
       .then(setWeather)
-      .catch(() => setWeatherError('No se pudo cargar la información climática.'));
+      .catch(() => setWeatherError('No se pudo consultar el clima actual.'));
   }, [loadStops]);
 
   const findRoute = async () => {
