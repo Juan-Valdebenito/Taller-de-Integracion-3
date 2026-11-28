@@ -61,6 +61,7 @@ func TestFetchReadingsMapsOpenMeteoResponses(t *testing.T) {
 	manager.weatherAPIURL = server.URL + "/weather"
 	manager.airQualityAPIURL = server.URL + "/air-quality"
 	station := testStation("STATION-01")
+	fetchStartedAt := time.Now().Unix()
 
 	reading, err := manager.fetchReadings(station)
 	if err != nil {
@@ -72,8 +73,8 @@ func TestFetchReadingsMapsOpenMeteoResponses(t *testing.T) {
 	if reading.Readings.TemperatureC != 14.5 || reading.Readings.HumidityPct != 67 || reading.Readings.WindSpeedKMH != 9.2 || reading.Readings.Precipitation != 3.2 || reading.Readings.PM25 != 8.3 || reading.Readings.PM10 != 12.7 {
 		t.Fatalf("unexpected mapped readings: %#v", reading.Readings)
 	}
-	if reading.Timestamp != validAt-60 {
-		t.Fatalf("expected the oldest source timestamp %d, got %d", validAt-60, reading.Timestamp)
+	if reading.Timestamp < fetchStartedAt || reading.Timestamp > time.Now().Unix() {
+		t.Fatalf("expected capture timestamp between %d and %d, got %d", fetchStartedAt, time.Now().Unix(), reading.Timestamp)
 	}
 }
 
