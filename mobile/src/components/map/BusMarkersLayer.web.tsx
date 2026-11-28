@@ -1,5 +1,5 @@
 import L from 'leaflet';
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Marker } from 'react-leaflet';
 
 import { useAnimatedPosition } from '../../hooks/useAnimatedPosition';
@@ -10,6 +10,20 @@ import type { BusMarkersLayerProps } from './BusMarkersLayer';
 
 /** Versión web de BusMarkersLayer: el mismo divIcon SVG que el frontend (Leaflet). */
 export function BusMarkersLayer({ buses, selectedId = null, onSelect, live = false }: BusMarkersLayerProps) {
+  const [now, setNow] = useState(0);
+
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const tick = () => {
+      setNow(Date.now());
+      timer = setTimeout(tick, 1000);
+    };
+    timer = setTimeout(tick, 0);
+    return () => {
+      if (timer) clearTimeout(timer);
+    };
+  }, []);
+
   return (
     <>
       {buses.map((bus) => (
@@ -17,7 +31,7 @@ export function BusMarkersLayer({ buses, selectedId = null, onSelect, live = fal
           key={bus.id}
           bus={bus}
           selected={bus.id === selectedId}
-          recent={live && Date.now() - bus.lastUpdate < RECENT_MS}
+          recent={live && now > 0 && now - bus.lastUpdate < RECENT_MS}
           onSelect={onSelect}
         />
       ))}

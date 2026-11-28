@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { ApiError } from '../api/errors';
 import { fetchCompanyBuses, fetchCompanyRoutes, type CompanyBus, type CompanyRoute } from '../api/companyApi';
@@ -10,15 +10,20 @@ export function useCompanyOperations() {
   const [routes, setRoutes] = useState<CompanyRoute[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const requestId = useRef(0);
+  const role = user?.role;
+  const companyId = user?.companyId;
 
   const refresh = useCallback(async () => {
-    if (user?.role !== 'COMPANY' && user?.role !== 'ADMIN') {
+    const id = ++requestId.current;
+    if (role !== 'COMPANY' && role !== 'ADMIN') {
       setBuses([]);
       setRoutes([]);
+      setError(null);
       setLoading(false);
       return;
     }
-    if (user.role === 'COMPANY' && !user.companyId) {
+    if (role === 'COMPANY' && !companyId) {
       setBuses([]);
       setRoutes([]);
       setError('La cuenta no está asociada a una empresa. Contacta a un administrador.');
@@ -29,21 +34,21 @@ export function useCompanyOperations() {
     setError(null);
     try {
       const [allBuses, allRoutes] = await Promise.all([
-        fetchCompanyBuses(user?.companyId),
+        fetchCompanyBuses(companyId),
         fetchCompanyRoutes(),
       ]);
-      const companyId = user?.companyId;
+      if (id !== requestId.current) return;
       setBuses(companyId ? allBuses.filter((bus) => bus.companyId === companyId) : allBuses);
       setRoutes(companyId ? allRoutes.filter((route) => route.companyId === companyId) : allRoutes);
     } catch (cause) {
-      setError(cause instanceof ApiError ? cause.message : 'No se pudo cargar la información de la empresa.');
+      if (id === requestId.current) setError(cause instanceof ApiError ? cause.message : 'No se pudo cargar la información de la empresa.');
     } finally {
-      setLoading(false);
+      if (id === requestId.current) setLoading(false);
     }
-  }, [user?.companyId, user?.role]);
+  }, [companyId, role]);
 
   useEffect(() => {
-    void refresh();
+    void Promise.resolve().then(refresh);
   }, [refresh]);
 
   return { buses, routes, loading, error, refresh };

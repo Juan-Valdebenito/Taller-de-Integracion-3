@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from '@testing-library/react-native';
+import { act, renderHook, screen, waitFor } from '@testing-library/react-native';
 import * as SecureStore from 'expo-secure-store';
 import { Text } from 'react-native';
 
@@ -16,18 +16,22 @@ const user = { id: 'u1', name: 'Ana', email: 'ana@correo.cl', role: 'PASSENGER' 
 const OLD_TOKENS = { accessToken: 'access-1', refreshToken: 'refresh-1' };
 let fetchMock: FetchMock;
 
-let auth: AuthContextValue;
+let auth: { current: AuthContextValue };
 function Probe() {
-  auth = useAuth();
-  return <Text>{`estado:${auth.status}`}</Text>;
+  const { status } = useAuth();
+  return <Text>{`estado:${status}`}</Text>;
 }
 
 async function openApp() {
-  await render(
-    <AuthProvider>
-      <Probe />
-    </AuthProvider>,
-  );
+  const { result } = await renderHook(() => useAuth(), {
+    wrapper: ({ children }) => (
+      <AuthProvider>
+        <Probe />
+        {children}
+      </AuthProvider>
+    ),
+  });
+  auth = result;
 }
 
 beforeEach(async () => {
@@ -46,7 +50,7 @@ describe('abrir la app con el access token vencido', () => {
     await openApp();
 
     expect(await screen.findByText('estado:signedOut')).toBeTruthy();
-    expect(auth.restoreError).toBe('No se pudo verificar el estado del token, intenta nuevamente');
+    expect(auth.current.restoreError).toBe('No se pudo verificar el estado del token, intenta nuevamente');
     await expect(getTokens()).resolves.toEqual(OLD_TOKENS);
 
     // El backend vuelve: el botón "Reintentar conexión" llama a retryRestore.
@@ -54,11 +58,11 @@ describe('abrir la app con el access token vencido', () => {
       .mockResolvedValueOnce(fakeResponse({ status: 401 }))
       .mockResolvedValueOnce(fakeResponse({ body: { accessToken: 'access-2', refreshToken: 'refresh-2', user } }))
       .mockResolvedValueOnce(fakeResponse({ body: user }));
-    await act(() => auth.retryRestore());
+    await act(() => auth.current.retryRestore());
 
     expect(screen.getByText('estado:signedIn')).toBeTruthy();
-    expect(auth.user).toEqual(user);
-    expect(auth.restoreError).toBeNull();
+    expect(auth.current.user).toEqual(user);
+    expect(auth.current.restoreError).toBeNull();
     expect(bodyOf(fetchMock, 3)).toEqual({ refreshToken: 'refresh-1' });
     await expect(getTokens()).resolves.toEqual({ accessToken: 'access-2', refreshToken: 'refresh-2' });
   });
@@ -71,7 +75,7 @@ describe('abrir la app con el access token vencido', () => {
 
     expect(await screen.findByText('estado:signedOut')).toBeTruthy();
     // Sesión inválida no es un error de conexión: se muestra el login normal.
-    expect(auth.restoreError).toBeNull();
+    expect(auth.current.restoreError).toBeNull();
     await expect(getTokens()).resolves.toBeNull();
   });
 });

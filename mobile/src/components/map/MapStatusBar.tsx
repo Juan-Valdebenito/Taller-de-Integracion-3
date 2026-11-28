@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Animated, ScrollView, Text, View } from 'react-native';
 
 import type { LiveBus } from '../../realtime/liveBuses';
@@ -25,7 +25,7 @@ export const formatClock = (date: Date) =>
   date.toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 
 function StatusDot({ color, pulse = false }: { color: string; pulse?: boolean }) {
-  const opacity = useRef(new Animated.Value(1)).current;
+  const [opacity] = useState(() => new Animated.Value(1));
   useEffect(() => {
     if (!pulse) return;
     const loop = Animated.loop(

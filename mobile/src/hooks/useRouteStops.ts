@@ -41,7 +41,7 @@ export function useRouteStops(routeId: string | null): UseRouteStopsResult {
   }, [routeId]);
 
   useEffect(() => {
-    void reload();
+    void Promise.resolve().then(reload);
   }, [reload]);
 
   return { stops, loading, error, reload };

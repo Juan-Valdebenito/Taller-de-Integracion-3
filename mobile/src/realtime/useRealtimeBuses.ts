@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { applyBusUpdate, DEFAULT_ROUTE_IDS, latencyOf, type LiveBus } from './liveBuses';
 import { RealtimeClient } from './RealtimeClient';
@@ -48,7 +48,10 @@ export function useRealtimeBuses({
   const clientRef = useRef<RealtimeClient | null>(null);
   const subscribed = useRef(new Set<string>());
   const routeNamesRef = useRef(routeNames);
-  routeNamesRef.current = routeNames;
+
+  useLayoutEffect(() => {
+    routeNamesRef.current = routeNames;
+  }, [routeNames]);
 
   useEffect(() => {
     if (!enabled) return;

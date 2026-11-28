@@ -9,16 +9,18 @@ import type { Coordinates } from '../location/geo';
  * con cada posición nueva de la micro. Empieza de cero al cambiar de ruta.
  */
 export function useTripProgress(routeId: string, stops: readonly RouteStop[], position: Coordinates | null): TripProgress & { reached: number } {
-  const [reached, setReached] = useState(-1);
+  const [progress, setProgress] = useState<{ routeId: string; reached: number }>({ routeId, reached: -1 });
 
   useEffect(() => {
-    setReached(-1);
-  }, [routeId]);
+    void Promise.resolve().then(() => {
+      setProgress((current) => {
+        const reached = advanceReached(current.routeId === routeId ? current.reached : -1, stops, position);
+        return current.routeId === routeId && current.reached === reached ? current : { routeId, reached };
+      });
+    });
+  }, [routeId, stops, position]);
 
-  useEffect(() => {
-    setReached((current) => advanceReached(current, stops, position));
-  }, [stops, position]);
-
+  const reached = progress.routeId === routeId ? progress.reached : -1;
   return useMemo(() => ({ ...tripProgress(reached, stops.length), reached }), [reached, stops.length]);
 }
 

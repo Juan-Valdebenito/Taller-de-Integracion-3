@@ -46,7 +46,7 @@ export function useComplaintPhotos(complaintId: string): UseComplaintPhotosResul
   }, [complaintId]);
 
   useEffect(() => {
-    void reload();
+    void Promise.resolve().then(reload);
   }, [reload]);
 
   return { photos, loading, error, reload };

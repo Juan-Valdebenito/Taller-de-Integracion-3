@@ -367,8 +367,8 @@ export function TripPlanner({ buses = [], onRecommendationChange }: { buses?: re
   const currentWeather = latestWeather(weather);
   const weatherAlertsList = currentWeather ? weatherAlerts(currentWeather) : [];
   const recommendation = useMemo(
-    () => recommendationFor(plans ?? [], preference, buses, routeLabels, currentWeather),
-    [buses, currentWeather, plans, preference, routeLabels],
+    () => recommendationFor(plans ?? [], preference, buses, routeLabels, latestWeather(weather)),
+    [buses, plans, preference, routeLabels, weather],
   );
 
   useEffect(() => {

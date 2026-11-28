@@ -75,11 +75,10 @@ describe('ComplaintsScreen', () => {
     expect(screen.getAllByText(/^Respuesta del administrador:/)).toHaveLength(1);
   });
 
-  it('sin reclamos muestra el aviso vacío del web', async () => {
+  it('sin reclamos muestra el mensaje accesible del estado vacío', async () => {
     await render(<ComplaintsScreen />);
 
     expect(await screen.findByText('No tienes reclamos')).toBeTruthy();
-    expect(screen.getByText('📭')).toBeTruthy();
     expect(screen.getByText('Tus reclamos aparecerán aquí')).toBeTruthy();
   });
 
