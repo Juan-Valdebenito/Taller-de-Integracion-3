@@ -189,11 +189,8 @@ func (m *WeatherManager) fetchReadings(config StationConfig) (WeatherPayload, er
 		return WeatherPayload{}, fmt.Errorf("respuesta contiene métricas fuera del contrato")
 	}
 
-	validAt := time.Unix(*current.Time, 0)
-	if airValidAt := time.Unix(*air.Time, 0); airValidAt.Before(validAt) {
-		validAt = airValidAt
-	}
-	if validAt.After(time.Now().Add(5 * time.Minute)) {
+	now := time.Now()
+	if time.Unix(*current.Time, 0).After(now.Add(5*time.Minute)) || time.Unix(*air.Time, 0).After(now.Add(5*time.Minute)) {
 		return WeatherPayload{}, fmt.Errorf("respuesta contiene un timestamp futuro")
 	}
 	return WeatherPayload{
@@ -212,7 +209,7 @@ func (m *WeatherManager) fetchReadings(config StationConfig) (WeatherPayload, er
 			PM10:          *air.PM10,
 		},
 		Status:    "OPERATIONAL",
-		Timestamp: validAt.Unix(),
+		Timestamp: now.Unix(),
 	}, nil
 }
 
