@@ -66,11 +66,11 @@ export function LoginPage() {
         Iniciar sesión
       </h2>
       <p style={{ color: 'var(--color-text-secondary)', fontSize: 'var(--font-size-sm)', marginBottom: 'var(--space-6)' }}>
-        Ingresa tus credenciales protegidas con hash bcrypt
+        Ingresa para consultar el transporte y tus reclamos.
       </p>
 
       {errorMessage && (
-        <div style={{
+        <div role="alert" aria-live="assertive" style={{
           background: 'rgba(239, 68, 68, 0.15)',
           color: '#f87171',
           padding: '10px 14px',
@@ -151,7 +151,7 @@ export function LoginPage() {
       {/* Cuentas Demo de prueba rápida */}
       <div style={{ marginTop: '20px', paddingTop: '16px', borderTop: '1px solid var(--color-border)' }}>
         <span style={{ fontSize: '11px', color: 'var(--color-text-secondary)', display: 'block', marginBottom: '8px' }}>
-          CUENTAS DE PRUEBA SIMULADAS (CON HASH BCRYPT):
+          Prueba una cuenta de demostración:
         </span>
         <div style={{ display: 'flex', gap: '8px', justifyContent: 'center' }}>
           <button

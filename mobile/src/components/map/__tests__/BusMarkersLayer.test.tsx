@@ -6,7 +6,11 @@ import { initialSimulatedBuses } from '../../../realtime/simulatedBuses';
 import { busColor, busIconSize, busIconSvg } from '../busIcon';
 import { BusIcon, BusMarkersLayer, busAccessibilityLabel } from '../BusMarkersLayer';
 
-const buses = initialSimulatedBuses(Date.now());
+const buses = initialSimulatedBuses(Date.now()).map((bus, index) => ({
+  ...bus,
+  id: ['bus-7a', 'bus-7b', 'bus-1c'][index],
+  routeName: ['Línea 7A', 'Línea 7B', 'Línea 1C'][index],
+}));
 
 describe('animación de las micros (igual al web)', () => {
   it('gira por el camino más corto', () => {
@@ -65,12 +69,13 @@ describe('ícono de micro', () => {
     expect([busIconSize(false), busIconSize(true)]).toEqual([36, 46]);
   });
 
-  it('el SVG (versión web) es el del web: halo, cuerpo, flecha girada y 🚌', () => {
+  it('el SVG (versión web) muestra halo, cuerpo, flecha girada y pictograma vectorial', () => {
     const svg = busIconSvg('#22c55e', 90, false, false);
     expect(svg).toContain('width="36"');
     expect(svg).toContain('fill="#22c55e" opacity="0.18"');
     expect(svg).toContain('rotate(90, 18, 18)');
-    expect(svg).toContain('🚌');
+    expect(svg).toContain('aria-label="Micro"');
+    expect(svg).toContain('viewBox="0 0 24 24"');
     expect(svg).not.toContain('<animate');
     expect(busIconSvg('#22c55e', 0, true, true).match(/<animate /g)).toHaveLength(3);
   });
@@ -103,11 +108,11 @@ describe('BusMarkersLayer', () => {
 
     await fireEvent.press(screen.getByLabelText('Micro Línea 7B, 60 % de ocupación'));
 
-    expect(onSelect).toHaveBeenCalledWith('sim-route-7B-1');
+    expect(onSelect).toHaveBeenCalledWith('bus-7b');
   });
 
   it('la micro seleccionada se ve más grande y encima de las demás', async () => {
-    await render(<BusMarkersLayer buses={buses} selectedId="sim-route-1C-1" />);
+    await render(<BusMarkersLayer buses={buses} selectedId="bus-1c" />);
 
     const markers = screen.getAllByTestId('map-Marker');
     expect(markers[2].props.zIndex).toBe(2);

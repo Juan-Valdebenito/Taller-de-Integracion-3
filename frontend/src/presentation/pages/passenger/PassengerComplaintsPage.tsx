@@ -174,7 +174,7 @@ export function PassengerComplaintsPage() {
 
   if (isLoading) {
     return (
-      <div 
+      <div className="app-accessible" role="status" aria-live="polite"
         style={{ 
           padding: 'var(--space-8)', 
           textAlign: 'center' 
@@ -195,7 +195,7 @@ export function PassengerComplaintsPage() {
   // Pagina de reclamos
 
   return (
-    <div style={{ padding: 'var(--space-8)' }}>
+    <div className="app-accessible" style={{ padding: 'var(--space-8)' }}>
 
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 'var(--space-6)', }} >
         <div>
@@ -222,13 +222,13 @@ export function PassengerComplaintsPage() {
       </div>
 
       {error && (
-        <div style={{ marginBottom: 'var(--space-6)', padding: 'var(--space-6)', borderRadius: 'var(--radius-lg)', background: 'var(--color-background-secondary)', }}>
+        <div role="alert" aria-live="assertive" style={{ marginBottom: 'var(--space-6)', padding: 'var(--space-6)', borderRadius: 'var(--radius-lg)', background: 'var(--color-background-secondary)', }}>
           {error}
         </div>
       )}
 
       {success && (
-         <div style={{ marginBottom: 'var(--space-6)', padding: 'var(--space-6)', borderRadius: 'var(--radius-lg)', background: 'var(--color-background-secondary)', }}>
+         <div role="status" aria-live="polite" style={{ marginBottom: 'var(--space-6)', padding: 'var(--space-6)', borderRadius: 'var(--radius-lg)', background: 'var(--color-background-secondary)', }}>
           {success}
         </div>
       )}
@@ -249,17 +249,19 @@ export function PassengerComplaintsPage() {
                 fontWeight: 600,
               }}
               >
-                Titulo:
+                Título:
               </label>
               <input
                 id="complaint-title"
                 type="text"
+                required
                 value={form.title}
                 onChange={(event) => setForm({...form, title: event.target.value})}
-                placeholder="Titulo del reclamo"
+                placeholder="Título del reclamo"
                 disabled={isSubmitting}
                 style={{
-                  width: '50%',
+                  width: '100%',
+                  maxWidth: 560,
                   padding: 'var(--space-3)',
                   border: '1px solid var(--color-border)',
                   borderRadius: 'var(--radius-lg)',
@@ -277,15 +279,17 @@ export function PassengerComplaintsPage() {
                   fontWeight: 600,
                 }}
               >
-                Categoria:
+                Categoría:
               </label>
               <select
                 id="complaint-category"
                 value={form.category}
+                required
                 onChange={(event) => setForm({...form, category: event.target.value})}
                 disabled={isSubmitting}
                 style={{
-                  width: '50%',
+                  width: '100%',
+                  maxWidth: 560,
                   padding: 'var(--space-3)',
                   border: '1px solid var(--color-border)',
                   borderRadius: 'var(--radius-lg)',
@@ -303,6 +307,10 @@ export function PassengerComplaintsPage() {
               </select>
             </div>
 
+            <p id="complaint-service-hint" style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)', marginBottom: 'var(--space-4)' }}>
+              Requerido: selecciona al menos un bus o una ruta para identificar a la empresa responsable.
+            </p>
+
             <div style={{ marginBottom: 'var(--space-4)' }}>
               <label
                 htmlFor="complaint-bus"
@@ -312,15 +320,17 @@ export function PassengerComplaintsPage() {
                   fontWeight: 600,
                 }}
               >
-                Bus (opcional):
+                Bus:
               </label>
               <select
                 id="complaint-bus"
                 value={form.busId}
+                aria-describedby="complaint-service-hint"
                 onChange={(event) => setForm({...form, busId: event.target.value})}
                 disabled={isSubmitting}
                 style={{
-                  width: '50%',
+                  width: '100%',
+                  maxWidth: 560,
                   padding: 'var(--space-3)',
                   border: '1px solid var(--color-border)',
                   borderRadius: 'var(--radius-lg)',
@@ -343,15 +353,17 @@ export function PassengerComplaintsPage() {
                   fontWeight: 600,
                 }}
               >
-                Ruta (opcional):
+                Ruta:
               </label>
               <select
                 id="complaint-route"
                 value={form.routeId}
+                aria-describedby="complaint-service-hint"
                 onChange={(event) => setForm({...form, routeId: event.target.value})}
                 disabled={isSubmitting}
                 style={{
-                  width: '50%',
+                  width: '100%',
+                  maxWidth: 560,
                   padding: 'var(--space-3)',
                   border: '1px solid var(--color-border)',
                   borderRadius: 'var(--radius-lg)',
@@ -365,10 +377,6 @@ export function PassengerComplaintsPage() {
               </select>
             </div>
 
-            <p style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)', marginBottom: 'var(--space-4)' }}>
-              Selecciona al menos un bus o una ruta: así identificamos a la empresa responsable del reclamo.
-            </p>
-
             <div style={{ marginBottom: 'var(--space-4)' }}>
               <label
                 htmlFor="complaint-description"
@@ -378,18 +386,20 @@ export function PassengerComplaintsPage() {
                   fontWeight: 600,
                 }}
               >
-                Descripcion
+                Descripción
               </label>
 
               <textarea
                 id="complaint-description"
+                required
                 value={form.description}
                 onChange={(event) => setForm({...form, description: event.target.value})}
                 placeholder="Describa su reclamo"
                 rows={5}
                 disabled={isSubmitting}
                 style={{
-                  width: '50%',
+                  width: '100%',
+                  maxWidth: 560,
                   padding: 'var(--space-3)',
                   border: '1px solid var(--color-border)',
                   borderRadius: 'var(--radius-lg)',
@@ -445,7 +455,7 @@ export function PassengerComplaintsPage() {
         >
         <div>
           <label>
-            Categorias:
+            Categorías:
           </label>
 
           <select value={categoryFilter} onChange={(event) => setCategoryFilter(event.target.value)} style={{ borderRadius: 'var(--radius-lg)', padding: 'var(--space-2)', }}>
@@ -482,7 +492,7 @@ export function PassengerComplaintsPage() {
           </h2>
 
           <p style={{ color: 'var(--color-text-secondary)', }}>
-            Tus reclamos aparecceran aqui
+            Tus reclamos aparecerán aquí.
           </p>
         </div>
       ) : (
@@ -498,7 +508,7 @@ export function PassengerComplaintsPage() {
                 </p>
 
                 <p>
-                  <strong>Categoria:</strong>{' '}
+                  <strong>Categoría:</strong>{' '}
                   {CATEGORY_LABELS[complaint.category] ?? complaint.category}
                 </p>
 

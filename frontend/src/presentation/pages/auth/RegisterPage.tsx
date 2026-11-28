@@ -74,11 +74,11 @@ export function RegisterPage() {
         Crear cuenta
       </h2>
       <p style={{ color: 'var(--color-text-secondary)', fontSize: 'var(--font-size-sm)', marginBottom: 'var(--space-6)' }}>
-        Tus datos son sanitizados y tu contraseña es hasheada con bcrypt
+        Crea una cuenta para planificar viajes y gestionar reclamos.
       </p>
 
       {errorMessage && (
-        <div style={{
+        <div role="alert" aria-live="assertive" style={{
           background: 'rgba(239, 68, 68, 0.15)',
           color: '#f87171',
           padding: '10px 14px',
@@ -197,7 +197,7 @@ export function RegisterPage() {
             transition: 'background 0.2s',
           }}
         >
-          {isLoading ? 'Registrando y Protegiendo Datos...' : 'Crear Cuenta Segura'}
+          {isLoading ? 'Creando cuenta...' : 'Crear cuenta'}
         </button>
       </form>
 

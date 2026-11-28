@@ -79,7 +79,7 @@ export function LoginScreen() {
   return (
     <AuthScreenLayout
       title="Iniciar sesión"
-      subtitle="Ingresa tus credenciales protegidas con hash bcrypt"
+      subtitle="Ingresa para consultar el transporte y tus reclamos."
       message={notice}
       messageTone={isWarning ? 'warning' : 'error'}
     >

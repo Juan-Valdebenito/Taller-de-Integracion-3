@@ -140,7 +140,7 @@ describe('LoginScreen', () => {
       expect(screen.getByText('TransitHub')).toBeTruthy();
       expect(screen.getByText('Plataforma de Transporte Público Urbano')).toBeTruthy();
       expect(screen.getByRole('header', { name: 'Iniciar sesión' })).toBeTruthy();
-      expect(screen.getByText('Ingresa tus credenciales protegidas con hash bcrypt')).toBeTruthy();
+      expect(screen.getByText('Ingresa para consultar el transporte y tus reclamos.')).toBeTruthy();
       expect(screen.getByLabelText('Correo electrónico').props.placeholder).toBe('ejemplo@transporte.cl');
       expect(screen.getByLabelText('Contraseña').props.placeholder).toBe('••••••••');
       expect(screen.getByRole('button', { name: 'Entrar' })).toBeEnabled();
@@ -167,7 +167,7 @@ describe('LoginScreen', () => {
     ])('la cuenta de prueba %s rellena el formulario y limpia el error', async (label, email, password) => {
       signIn.mockRejectedValueOnce(new ApiError(401, 'Credenciales inválidas')).mockResolvedValueOnce(undefined);
       await render(<LoginScreen />);
-      expect(screen.getByText('CUENTAS DE PRUEBA SIMULADAS (CON HASH BCRYPT):')).toBeTruthy();
+      expect(screen.getByText('Prueba una cuenta de demostración:')).toBeTruthy();
       await fillAndSubmit('otra@correo.cl', 'mala1234');
       expect(await screen.findByText('Credenciales inválidas')).toBeTruthy();
 

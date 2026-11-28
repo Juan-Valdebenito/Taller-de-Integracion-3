@@ -1,3 +1,15 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: micro-telemetry-pvc
+  namespace: student-iglausser
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi 
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -17,6 +29,8 @@ spec:
       labels:
         app: micro-telemetry-db
     spec:
+      securityContext:
+        fsGroup: 999
       containers:
         - name: micro-telemetry-db
           image: timescale/timescaledb-ha:pg16
@@ -58,7 +72,8 @@ spec:
               cpu: "250m"
       volumes:
         - name: micro-telemetry-data
-          emptyDir: {}
+          persistentVolumeClaim:
+            claimName: micro-telemetry-pvc
         - name: init-scripts
           configMap:
             name: micro-telemetry-db-init-scripts

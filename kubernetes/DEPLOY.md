@@ -92,8 +92,11 @@ El orden de despliegue recomendado sigue la secuencia del equipo:
 2. **Backend-go** usa micros localmente y clima mediante DNS cross-namespace; se ejecuta en foundation.
 3. **App** expone frontend y el bridge de backend-go mediante el Ingress principal.
 4. **Realtime** publica clima, clima-db y telemetría, y replica sus ConfigMaps/Secrets de transporte porque los Secrets no se comparten entre namespaces.
-5. **PostgreSQL `transporte_db`** usa `emptyDir` porque el PV/PVC dio
-   problemas: si el pod se reinicia, la BD se recrea vacía con los scripts de inicio.
+5. **PostgreSQL `transporte_db`** usa el PVC `transporte-db-pvc` (1 GiB,
+   `ReadWriteOnce`) montado en `/var/lib/postgresql/data`. Como el manifiesto no
+   fija `storageClassName`, Kubernetes usa la StorageClass por defecto del
+   clúster. El PVC se aplica junto al Deployment desde el stack `foundation`;
+   verificar que quede `Bound` antes de comprobar el estado de PostgreSQL.
 
 La app queda en `https://backend-tpenroz.dev.censei.cl` cuando external-dns crea el
 registro DNS (puede tardar unos minutos).
@@ -104,7 +107,7 @@ registro DNS (puede tardar unos minutos).
 |---|---|---|
 | `render` | Genera los manifiestos finales en `kubernetes/.rendered/<stack>/` para revisarlos | No |
 | `check` | Verifica kubectl, la sesión, los permisos y la cuota del namespace | Solo lectura |
-| `build` | `docker build` + `push` de las 3 imágenes propias | No (Docker Hub) |
+| `build` | `docker build` + `push` de las imágenes propias; el frontend se compila con `APP_SCHEME://API_HOST` | No (Docker Hub) |
 | `apply` | `render` + `check` + `kubectl apply` en orden + espera a que los pods queden listos | Sí |
 | `status` | Pods, Services e Ingress; en `app`, además, `ingress/check-websocket.sh` | Solo lectura |
 | `delete` | Borra lo aplicado por el stack (pide escribir el namespace para confirmar) | Sí |
@@ -118,6 +121,12 @@ registro DNS (puede tardar unos minutos).
 | `backend-jvaldebenito.dev.censei.cl` / `<HOST>` | `APP_HOST` |
 | `CORS_ORIGIN`, `SOCKET_CORS_ORIGIN` | `APP_SCHEME://APP_HOST` |
 | `<DOCKERHUB_USER>/…:v1` | `DOCKERHUB_USER/…:IMAGE_TAG` |
+
+`build` acepta `foundation`, `app` o `realtime` (por ejemplo,
+`bash kubernetes/deploy.sh app build`). El comando construye y publica todas las
+imágenes propias; la imagen del frontend recibe `VITE_API_BASE_URL` desde
+`APP_SCHEME` y `API_HOST` en `cluster.env`, porque Vite incorpora esa URL al
+compilar los archivos estáticos.
 
 Clima y la telemetría se aplican en `REALTIME_NAMESPACE`. Clima usa
 `clima-db-svc.REALTIME_NAMESPACE.svc.cluster.local:5432` y NATS desde

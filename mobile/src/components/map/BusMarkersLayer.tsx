@@ -1,10 +1,11 @@
-import { Text, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { View } from 'react-native';
 import { Marker } from 'react-native-maps';
 
 import { useAnimatedPosition } from '../../hooks/useAnimatedPosition';
 import type { LiveBus } from '../../realtime/liveBuses';
 import { busColor, busIconSize, RECENT_MS } from './busIcon';
-import { ROUTE_LABELS, type RouteId } from './routeNodes';
+import { BusGlyph } from './BusGlyph';
 
 export interface BusMarkersLayerProps {
   buses: readonly LiveBus[];
@@ -16,7 +17,7 @@ export interface BusMarkersLayerProps {
 
 /** Texto para lectores de pantalla: "Micro Línea 7A, 45 % de ocupación". */
 export function busAccessibilityLabel(bus: LiveBus): string {
-  const line = ROUTE_LABELS[bus.routeId as RouteId] ?? bus.routeName;
+  const line = bus.routeName;
   const pct = bus.capacity > 0 ? Math.round((bus.currentPassengers / bus.capacity) * 100) : 0;
   return `Micro ${line}, ${pct} % de ocupación`;
 }
@@ -27,6 +28,11 @@ export function busAccessibilityLabel(bus: LiveBus): string {
  * versión web (Leaflet, con el SVG del web) está en BusMarkersLayer.web.tsx.
  */
 export function BusMarkersLayer({ buses, selectedId = null, onSelect, live = false }: BusMarkersLayerProps) {
+  const [now, setNow] = useState(0);
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
   return (
     <>
       {buses.map((bus) => (
@@ -34,7 +40,7 @@ export function BusMarkersLayer({ buses, selectedId = null, onSelect, live = fal
           key={bus.id}
           bus={bus}
           selected={bus.id === selectedId}
-          recent={live && Date.now() - bus.lastUpdate < RECENT_MS}
+          recent={live && now > 0 && now - bus.lastUpdate < RECENT_MS}
           onSelect={onSelect}
         />
       ))}
@@ -59,7 +65,7 @@ function BusMarker({ bus, selected, recent, onSelect }: { bus: LiveBus; selected
   );
 }
 
-/** El ícono del web armado con Views (sin SVG): halo, cuerpo, flecha y 🚌. */
+/** Ícono nativo: halo de ocupación, flecha de rumbo y pictograma vectorial. */
 export function BusIcon({ color, heading, selected, recent }: { color: string; heading: number; selected: boolean; recent: boolean }) {
   const size = busIconSize(selected);
   const half = size / 2;
@@ -97,9 +103,9 @@ export function BusIcon({ color, heading, selected, recent }: { color: string; h
           }}
         />
       </View>
-      <Text style={{ position: 'absolute', width: size, top: half - (selected ? 11 : 9), textAlign: 'center', fontSize: selected ? 16 : 13 }}>
-        🚌
-      </Text>
+      <View style={{ position: 'absolute', width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
+        <BusGlyph color={color} size={selected ? 20 : 17} />
+      </View>
     </View>
   );
 }
