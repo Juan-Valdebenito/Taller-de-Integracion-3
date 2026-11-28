@@ -61,7 +61,7 @@ async function fillValidForm() {
   await fireEvent.press(screen.getByRole('button', { name: 'Línea:: Seleccionar línea' }));
   await fireEvent.press(screen.getByRole('radio', { name: 'Línea 7B' }));
   await fireEvent.press(screen.getByRole('radio', { name: '2 de 5: Malo' }));
-  await fireEvent.press(screen.getByRole('button', { name: 'Bus (opcional):: Sin especificar' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Bus:: Sin especificar' }));
   await fireEvent.press(await screen.findByRole('radio', { name: 'ABCD12' }));
 }
 
@@ -69,7 +69,7 @@ describe('validateComplaint', () => {
   it('pide los campos obligatorios y un bus o una ruta, con los mensajes del web', () => {
     expect(validateComplaint(EMPTY_FORM)).toBe('Complete todos los campos obligatorios');
     const filled = { ...EMPTY_FORM, title: 'T', description: 'D', category: 'DELAY' as const, lineName: '7A' as const, rating: 4 };
-    expect(validateComplaint(filled)).toBe('Selecciona un bus o una ruta para identificar la empresa responsable');
+    expect(validateComplaint(filled)).toBe('Elige un bus o una ruta para identificar a la empresa responsable.');
     expect(validateComplaint({ ...filled, routeId: 'r1' })).toBeNull();
     expect(validateComplaint({ ...filled, title: '   ', busId: 'b1' })).toBe('Complete todos los campos obligatorios');
     // Línea y calificación también son obligatorias (las exige backend-go).
@@ -89,8 +89,9 @@ describe('ComplaintForm', () => {
     await renderForm();
 
     expect(screen.getByRole('header', { name: 'Nuevo reclamo' })).toBeTruthy();
-    expect(screen.getByText('Selecciona al menos un bus o una ruta: así identificamos a la empresa responsable del reclamo.')).toBeTruthy();
-    await fireEvent.press(screen.getByRole('button', { name: 'Ruta (opcional):: Sin especificar' }));
+    expect(screen.getByText('Servicio relacionado (elige al menos uno)')).toBeTruthy();
+    expect(screen.getByText('Requerido: elige un bus o una ruta para identificar a la empresa responsable.')).toBeTruthy();
+    await fireEvent.press(screen.getByRole('button', { name: 'Ruta:: Sin especificar' }));
     expect(await screen.findByRole('radio', { name: '7A - Centro' })).toBeTruthy();
   });
 

@@ -9,7 +9,7 @@
  *  - Dibuja en el mapa: Polyline naranja (recorrido) + CircleMarker verde (subida) y rojo (bajada)
  */
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { CircleMarker, Polyline, Popup } from 'react-leaflet';
 import {
   fetchAllStops,
@@ -214,6 +214,7 @@ function TripLayer({ plan, stops, origin, destination }: TripLayerProps) {
 
 export function RecommendedTripPlanner() {
   const [stops, setStops] = useState<Stop[]>([]);
+  const [stopsLoading, setStopsLoading] = useState(true);
   const [stopsError, setStopsError] = useState('');
   const [weather, setWeather] = useState<WeatherTelemetry[]>([]);
   const [weatherError, setWeatherError] = useState('');
@@ -229,6 +230,23 @@ export function RecommendedTripPlanner() {
   const [planError, setPlanError] = useState('');
   const [collapsed, setCollapsed] = useState(false);
 
+  const loadStops = useCallback(async () => {
+    setStopsLoading(true);
+    setStopsError('');
+    try {
+      setStops(await fetchAllStops());
+    } catch (error) {
+      const status = (error as { response?: { status?: number } } | null)?.response?.status;
+      setStopsError(
+        status === 503
+          ? 'El servicio de paraderos no está disponible en este momento.'
+          : 'No se pudieron cargar los paraderos.',
+      );
+    } finally {
+      setStopsLoading(false);
+    }
+  }, []);
+
   // Cargar paraderos y clima al montar
   useEffect(() => {
     fetchAllStops()
@@ -237,7 +255,7 @@ export function RecommendedTripPlanner() {
     fetchWeatherTelemetry()
       .then(setWeather)
       .catch(() => setWeatherError('No se pudo cargar la información climática.'));
-  }, []);
+  }, [loadStops]);
 
   const findRoute = async () => {
     if (!origin || !destination) return;
@@ -304,7 +322,15 @@ export function RecommendedTripPlanner() {
 
         {!collapsed && (
           <div className="tpp-body">
-            {stopsError && <p className="tpp-error">{stopsError}</p>}
+            {stopsLoading ? <p className="tpp-weather-unavailable" role="status">Cargando paraderos…</p> : null}
+            {stopsError ? (
+              <>
+                <p className="tpp-error" role="alert">{stopsError}</p>
+                <button type="button" className="tpp-btn-ghost" onClick={() => void loadStops()} disabled={stopsLoading}>
+                  Reintentar paraderos
+                </button>
+              </>
+            ) : null}
 
             {currentWeather ? (
               <div className="tpp-weather">

@@ -34,7 +34,7 @@ import { SimulationDevTools } from '../../components/passenger/SimulationDevTool
 import { RecommendedTripPlanner } from '../../components/passenger/RecommendedTripPlanner';
 
 const NO_BUSES: BusState[] = [];
-const SHOW_DEVTOOLS = import.meta.env.DEV;
+const SHOW_DEVTOOLS = import.meta.env.DEV && import.meta.env.VITE_SHOW_SIMULATION_DEVTOOLS === 'true';
 
 interface MapRouteOption {
   id: string;
@@ -132,8 +132,13 @@ export function PassengerMapPage() {
           setStopsMessage(`Se muestran ${loadedStops.length} de ${total} paraderos.`);
         }
       })
-      .catch(() => {
-        if (active) setStopsMessage('No se pudieron cargar los paraderos.');
+      .catch((error: unknown) => {
+        const status = (error as { response?: { status?: number } } | null)?.response?.status;
+        if (active) {
+          setStopsMessage(status === 503
+            ? 'Los paraderos no están disponibles. Puedes reintentar desde el planificador.'
+            : 'No se pudieron cargar los paraderos.');
+        }
       })
       .finally(() => {
         if (active) setStopsLoading(false);
@@ -175,7 +180,7 @@ export function PassengerMapPage() {
         setClimateTelemetry(latestRecords);
         setClimateMessage(latestRecords.length === 0 ? 'No se encontraron registros climáticos recientes.' : null);
       } catch {
-        if (active) setClimateMessage('No se pudo actualizar la información climática.');
+        if (active) setClimateMessage('La información climática no está disponible ahora.');
       } finally {
         inFlight = false;
         if (active) setClimateLoading(false);
