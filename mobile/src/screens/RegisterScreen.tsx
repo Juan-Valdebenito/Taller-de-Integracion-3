@@ -66,7 +66,7 @@ export function RegisterScreen() {
   return (
     <AuthScreenLayout
       title="Crear cuenta"
-      subtitle="Tus datos son sanitizados y tu contraseña es hasheada con bcrypt"
+      subtitle="Crea una cuenta para planificar viajes y gestionar reclamos."
       message={message}
       messageTone={cooldown.active ? 'warning' : 'error'}
     >
@@ -118,7 +118,7 @@ export function RegisterScreen() {
       <View style={styles.actions}>
         <Button
           title={cooldown.active ? `Espera ${cooldown.secondsLeft} s` : 'Crear Cuenta Segura'}
-          loadingTitle="Registrando y Protegiendo Datos..."
+          loadingTitle="Creando cuenta..."
           onPress={submit}
           loading={submitting}
           disabled={cooldown.active}

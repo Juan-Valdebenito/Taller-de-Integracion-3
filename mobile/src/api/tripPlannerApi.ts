@@ -45,7 +45,7 @@ export async function fetchWeatherTelemetry(): Promise<WeatherTelemetry[]> {
     to: to.toISOString(),
     limit: '20',
   });
-  const response = await apiRequest<{ data?: WeatherTelemetry[] }>(`/integrations/climate/telemetry?${params.toString()}`);
+  const response = await apiRequest<{ data?: WeatherTelemetry[] }>(`/mapinfo/climate/telemetry?${params.toString()}`);
   return response?.data ?? [];
 }
 

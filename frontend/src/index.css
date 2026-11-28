@@ -146,6 +146,19 @@ button {
 .app-accessible textarea,
 .app-accessible select {
   color: var(--color-text-primary);
+  background-color: var(--color-surface-2);
+  border-color: var(--color-border);
+  color-scheme: dark;
+}
+
+.app-accessible input:not([type="checkbox"]):not([type="radio"]),
+.app-accessible select {
+  min-height: 44px;
+}
+
+.app-accessible select option {
+  color: var(--color-text-primary);
+  background-color: var(--color-surface-2);
 }
 
 .app-accessible input::placeholder,

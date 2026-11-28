@@ -18,12 +18,12 @@ export interface DemoAccountsProps {
   onFill: (email: string, password: string) => void;
 }
 
-/** "Cuentas de prueba simuladas" del login del web: rellenan el formulario. */
+/** Cuentas de demostración del login web: rellenan el formulario. */
 export function DemoAccounts({ onFill }: DemoAccountsProps) {
   const styles = useStyles();
   return (
     <View style={styles.container}>
-      <Text style={styles.label}>CUENTAS DE PRUEBA SIMULADAS (CON HASH BCRYPT):</Text>
+      <Text style={styles.label}>Prueba una cuenta de demostración:</Text>
       <View style={styles.row}>
         {DEMO_ACCOUNTS.map((account) => (
           <Pressable
