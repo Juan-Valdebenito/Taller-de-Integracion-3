@@ -6,6 +6,7 @@
  */
 
 import { apiClient } from './apiClient';
+import { climateTelemetryApi, type ClimateTelemetryRecord } from './climateTelemetryApi';
 
 export interface Stop {
   id: string;
@@ -33,31 +34,16 @@ export interface RoutePlan {
   movements: PlannedMovement[];
 }
 
-export interface WeatherTelemetry {
-  time: string;
-  station_id: string;
-  sector: string;
-  temperature_c: number;
-  humidity_pct: number;
-  wind_speed_kmh: number;
-  precipitation_mm: number;
-  pm25_ug_m3: number;
-  pm10_ug_m3: number;
-  status: string;
-  latitude: number;
-  longitude: number;
-}
+export type WeatherTelemetry = ClimateTelemetryRecord;
 
 export async function fetchWeatherTelemetry(): Promise<WeatherTelemetry[]> {
   const to = new Date();
   const from = new Date(to.getTime() - 60 * 60 * 1000);
-  const { data } = await apiClient.get<{ data?: WeatherTelemetry[] }>('/mapinfo/climate/telemetry', {
-    params: { from: from.toISOString(), to: to.toISOString(), limit: 20 },
+  return climateTelemetryApi.getAll({
+    from: from.toISOString(),
+    to: to.toISOString(),
+    limit: 20,
   });
-  return (data?.data ?? []).map((record) => ({
-    ...record,
-    precipitation_mm: record.precipitation_mm ?? 0,
-  }));
 }
 
 type TripPreference = 'fastest' | 'min_transfers' | 'shortest' | 'least_walk';
