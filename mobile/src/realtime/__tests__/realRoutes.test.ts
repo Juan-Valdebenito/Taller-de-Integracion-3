@@ -1,5 +1,5 @@
 import * as client from '../../api/client';
-import { fetchRealRoutes, realRouteNames, routesToFollow, routesWithFallback, type RealRoute } from '../realRoutes';
+import { fetchFallbackRoutes, fetchRealRoutes, realRouteNames, routesToFollow, routesWithFallback, type RealRoute } from '../realRoutes';
 
 jest.mock('../../api/client', () => ({ apiRequest: jest.fn() }));
 
@@ -9,6 +9,21 @@ describe('rutas reales para el mapa', () => {
   it('mantiene las tres opciones previas mientras el backend no entrega rutas', () => {
     expect(routesWithFallback([]).map((route) => route.id)).toEqual(['route-7A', 'route-7B', 'route-1C']);
     expect(routesToFollow([])).toEqual(['route-7A', 'route-7B', 'route-1C']);
+  });
+
+  it('pide los paraderos de las líneas de respaldo, y sin ellos las deja como antes', async () => {
+    const stop = { id: 'PAR-CSF-01', name: 'Campus San Francisco', latitude: -38.7369, longitude: -72.6013, order: 1 };
+    jest.mocked(client.apiRequest)
+      .mockResolvedValueOnce([stop])
+      .mockRejectedValueOnce(new Error('sin red'))
+      .mockResolvedValueOnce([]);
+
+    const routes = await fetchFallbackRoutes();
+
+    expect(routes.map((route) => route.id)).toEqual(['route-7A', 'route-7B', 'route-1C']);
+    expect(routes.map((route) => route.stops.length)).toEqual([1, 0, 0]);
+    expect(client.apiRequest).toHaveBeenCalledWith('/routes/route-7A/stops');
+    expect(routesWithFallback([], routes)[0].stops).toEqual([stop]);
   });
 
   it('trae solo las rutas activas y sus paraderos de la API', async () => {
