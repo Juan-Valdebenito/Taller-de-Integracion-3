@@ -7,6 +7,7 @@
  */
 
 import { apiClient } from './apiClient';
+import { climateTelemetryApi, type ClimateTelemetryRecord } from './climateTelemetryApi';
 
 export interface Stop {
   id: string;
@@ -56,27 +57,16 @@ export const ROUTE_PRIORITIES: readonly { id: RoutePriority; label: string }[] =
   { id: 'least_walking', label: 'Caminar menos' },
 ];
 
-export interface WeatherTelemetry {
-  time: string;
-  station_id: string;
-  sector: string;
-  temperature_c: number;
-  humidity_pct: number;
-  wind_speed_kmh: number;
-  pm25_ug_m3: number;
-  pm10_ug_m3: number;
-  status: string;
-  latitude: number;
-  longitude: number;
-}
+export type WeatherTelemetry = ClimateTelemetryRecord;
 
 export async function fetchWeatherTelemetry(): Promise<WeatherTelemetry[]> {
   const to = new Date();
   const from = new Date(to.getTime() - 60 * 60 * 1000);
-  const { data } = await apiClient.get<{ data?: WeatherTelemetry[] }>('/mapinfo/climate/telemetry', {
-    params: { from: from.toISOString(), to: to.toISOString(), limit: 20 },
+  return climateTelemetryApi.getAll({
+    from: from.toISOString(),
+    to: to.toISOString(),
+    limit: 20,
   });
-  return data?.data ?? [];
 }
 
 export async function fetchAllStops(): Promise<Stop[]> {

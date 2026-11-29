@@ -23,7 +23,7 @@ spec:
       containers:
         - name: prediction-service
           # deploy.sh pone el usuario de Docker Hub y IMAGE_TAG de cluster.env.
-          image: <DOCKERHUB_USER>/prediction-service:v1
+          image: <DOCKERHUB_USER>/prediction-service:<IMAGE_TAG>
           imagePullPolicy: Always
           ports:
             - name: http
