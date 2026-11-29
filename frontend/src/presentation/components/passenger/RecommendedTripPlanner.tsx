@@ -235,6 +235,7 @@ export function RecommendedTripPlanner() {
   const [planError, setPlanError] = useState('');
   const [collapsed, setCollapsed] = useState(false);
   const [routeShapes, setRouteShapes] = useState<RouteShapes>({});
+  const [routeShapesFailed, setRouteShapesFailed] = useState(false);
 
   const loadStops = useCallback(async () => {
     setStopsLoading(true);
@@ -263,7 +264,12 @@ export function RecommendedTripPlanner() {
       .then(setWeather)
       .catch(() => setWeatherError('No se pudo consultar el clima actual.'));
     // Sin recorridos, las rutas se dibujan rectas, como antes.
-    fetchRouteShapes().then(setRouteShapes).catch(() => setRouteShapes({}));
+    fetchRouteShapes()
+      .then((shapes) => {
+        setRouteShapes(shapes);
+        setRouteShapesFailed(Object.keys(shapes).length === 0);
+      })
+      .catch(() => setRouteShapesFailed(true));
   }, [loadStops]);
 
   const findRoute = async () => {
@@ -428,6 +434,11 @@ export function RecommendedTripPlanner() {
                 <p className="tpp-results-label">
                   {plans.length} recorrido{plans.length !== 1 ? 's' : ''} encontrado{plans.length !== 1 ? 's' : ''}
                 </p>
+                {routeShapesFailed && (
+                  <p className="tpp-route-weather-alert" role="status">
+                    No se pudo cargar el recorrido por las calles: la ruta se dibuja en línea recta.
+                  </p>
+                )}
                 {activePlan?.explanation && (
                   <p className="tpp-route-explanation" role="status">{activePlan.explanation}</p>
                 )}

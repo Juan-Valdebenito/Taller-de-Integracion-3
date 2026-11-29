@@ -325,6 +325,20 @@ cmd_apply() {
     "${KUBECTL[@]}" apply -n "$NAMESPACE" -f "$f" | sed 's#^#      #'
   done
 
+  # Con la misma etiqueta de imagen, apply no ve cambios y deja corriendo los pods
+  # con la imagen anterior. Se reinician los que usan imágenes propias, para que
+  # descarguen la que acaba de publicar build. Las bases de datos no se tocan.
+  info "Reiniciando los deployments con imágenes de $DOCKERHUB_USER"
+  local deployment images
+  for deployment in $("${KUBECTL[@]}" get deployments -n "$NAMESPACE" -o name); do
+    images="$("${KUBECTL[@]}" get "$deployment" -n "$NAMESPACE" -o jsonpath='{.spec.template.spec.containers[*].image}')"
+    case " $images" in
+      *" $DOCKERHUB_USER/"*)
+        "${KUBECTL[@]}" rollout restart "$deployment" -n "$NAMESPACE" | sed 's#^#      #'
+        ;;
+    esac
+  done
+
   info "Esperando que los deployments queden listos (hasta 3 min c/u)"
   local d failed=0
   for d in $("${KUBECTL[@]}" get deployments -n "$NAMESPACE" -o name); do
