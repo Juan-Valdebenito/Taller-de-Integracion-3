@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AppState, Vibration } from 'react-native';
 
 import {
@@ -67,19 +67,27 @@ export function useProximityAlerts(
   const stopId = stop?.id ?? null;
   const live = liveBuses !== null;
   const liveRef = useRef(liveBuses);
-  liveRef.current = liveBuses;
-  const [approaching, setApproaching] = useState<ApproachingBus[]>([]);
-  const [alert, setAlert] = useState<ProximityAlert | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [approachingState, setApproachingState] = useState<{ stopId: string; value: ApproachingBus[] } | null>(null);
+  const [alertState, setAlertState] = useState<{ stopId: string; value: ProximityAlert | null } | null>(null);
+  const [loadingState, setLoadingState] = useState<{ stopId: string; value: boolean } | null>(null);
+  const [errorState, setErrorState] = useState<{ stopId: string; value: string | null } | null>(null);
   /** Paradero vigente; las consultas en curso de otro paradero se descartan. */
   const stopRef = useRef<Stop | null>(stop);
-  stopRef.current = stop;
   const notified = useRef<Set<string>>(new Set());
   /** Preferencias vigentes, leídas al emitir la alerta (sin reiniciar la consulta periódica). */
   const options = useRef({ vibrate, notify });
-  options.current = { vibrate, notify };
   const mounted = useRef(true);
+
+  useLayoutEffect(() => {
+    liveRef.current = liveBuses;
+    stopRef.current = stop;
+    options.current = { vibrate, notify };
+  }, [liveBuses, notify, stop, vibrate]);
+
+  const approaching = approachingState?.stopId === stopId ? approachingState.value : [];
+  const alert = alertState?.stopId === stopId ? alertState.value : null;
+  const loading = loadingState?.stopId === stopId && loadingState.value;
+  const error = errorState?.stopId === stopId ? errorState.value : null;
 
   useEffect(() => {
     mounted.current = true;
@@ -101,11 +109,14 @@ export function useProximityAlerts(
     const { fresh, notified: next } = nextAlerts(list, notified.current);
     notified.current = next;
     // Sin cambios no se vuelve a dibujar (con el tiempo real se revisa muy seguido).
-    setApproaching((prev) => (sameApproaching(prev, list) ? prev : list));
-    setError(null);
+    setApproachingState((prev) => {
+      const previous = prev?.stopId === current.id ? prev.value : [];
+      return sameApproaching(previous, list) && prev?.stopId === current.id ? prev : { stopId: current.id, value: list };
+    });
+    setErrorState((previous) => previous?.stopId === current.id && previous.value === null ? previous : { stopId: current.id, value: null });
     if (fresh.length > 0) {
       const next = { ...fresh[0], stop: current, message: alertMessage(current, fresh[0]) };
-      setAlert(next);
+      setAlertState({ stopId: current.id, value: next });
       const { vibrate: shouldVibrate, notify: shouldNotify } = options.current;
       if (shouldNotify) {
         // La notificación ya vibra según su canal; no se vibra dos veces.
@@ -126,7 +137,9 @@ export function useProximityAlerts(
       evaluate(current, buses);
     } catch {
       if (mounted.current && stopRef.current?.id === current.id) {
-        setError('No se pudieron consultar las micros cercanas.');
+        setErrorState((previous) => previous?.stopId === current.id && previous.value === 'No se pudieron consultar las micros cercanas.'
+          ? previous
+          : { stopId: current.id, value: 'No se pudieron consultar las micros cercanas.' });
       }
     }
   }, [evaluate]);
@@ -146,11 +159,13 @@ export function useProximityAlerts(
     }
     if (inFlight.current?.stopId === current.id) return inFlight.current.promise;
 
-    setLoading(true);
+    setLoadingState({ stopId: current.id, value: true });
     const promise = runCheck(current).finally(() => {
       if (inFlight.current?.promise !== promise) return;
       inFlight.current = null;
-      if (mounted.current) setLoading(false);
+      if (mounted.current) {
+        setLoadingState((previous) => previous?.stopId === current.id ? { stopId: current.id, value: false } : previous);
+      }
     });
     inFlight.current = { stopId: current.id, promise };
     return promise;
@@ -159,9 +174,6 @@ export function useProximityAlerts(
   // Al cambiar de paradero se empieza de cero.
   useEffect(() => {
     notified.current = new Set();
-    setApproaching([]);
-    setAlert(null);
-    setError(null);
   }, [stopId]);
 
   // Tiempo real: se revisa con cada posición nueva de las micros.
@@ -192,7 +204,9 @@ export function useProximityAlerts(
     };
   }, [stopId, live, check]);
 
-  const dismissAlert = useCallback(() => setAlert(null), []);
+  const dismissAlert = useCallback(() => {
+    setAlertState((previous) => previous?.stopId === stopId ? { stopId, value: null } : previous);
+  }, [stopId]);
 
   return {
     enabled: stop !== null,

@@ -45,7 +45,7 @@ export function useCompanyComplaints(companyId: string | null | undefined, { cat
   }, [category, companyId, status]);
 
   useEffect(() => {
-    void load('loading');
+    void Promise.resolve().then(() => load('loading'));
   }, [load]);
 
   const replaceComplaint = useCallback((updated: Complaint) => {

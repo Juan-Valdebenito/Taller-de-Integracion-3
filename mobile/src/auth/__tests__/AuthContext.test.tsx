@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react-native';
+import { act, renderHook, screen } from '@testing-library/react-native';
 import { Text } from 'react-native';
 
 import * as authApi from '../../api/authApi';
@@ -18,18 +18,22 @@ jest.mock('../../api/interceptor', () => {
 const mockedApi = jest.mocked(authApi);
 const user = { id: 'u1', name: 'Ana', email: 'ana@correo.cl', role: 'PASSENGER' as const };
 
-let auth: AuthContextValue;
+let auth: { current: AuthContextValue };
 function Probe() {
-  auth = useAuth();
-  return <Text>{`estado:${auth.status}`}</Text>;
+  const { status } = useAuth();
+  return <Text>{`estado:${status}`}</Text>;
 }
 
 async function renderProvider() {
-  await render(
-    <AuthProvider>
-      <Probe />
-    </AuthProvider>,
-  );
+  const { result } = await renderHook(() => useAuth(), {
+    wrapper: ({ children }) => (
+      <AuthProvider>
+        <Probe />
+        {children}
+      </AuthProvider>
+    ),
+  });
+  auth = result;
 }
 
 beforeEach(() => jest.clearAllMocks());
@@ -40,7 +44,7 @@ describe('AuthProvider', () => {
     await renderProvider();
 
     expect(await screen.findByText('estado:signedIn')).toBeTruthy();
-    expect(auth.user).toEqual(user);
+    expect(auth.current.user).toEqual(user);
   });
 
   it('queda sin sesión si no hay tokens guardados', async () => {
@@ -48,7 +52,7 @@ describe('AuthProvider', () => {
     await renderProvider();
 
     expect(await screen.findByText('estado:signedOut')).toBeTruthy();
-    expect(auth.restoreError).toBeNull();
+    expect(auth.current.restoreError).toBeNull();
   });
 
   it('informa el error si no hay conexión al recuperar la sesión', async () => {
@@ -56,7 +60,7 @@ describe('AuthProvider', () => {
     await renderProvider();
 
     expect(await screen.findByText('estado:signedOut')).toBeTruthy();
-    expect(auth.restoreError).toBe('No se pudo conectar con el servidor.');
+    expect(auth.current.restoreError).toBe('No se pudo conectar con el servidor.');
   });
 
   it.each([
@@ -68,8 +72,8 @@ describe('AuthProvider', () => {
     await renderProvider();
 
     expect(await screen.findByText('estado:signedOut')).toBeTruthy();
-    expect(auth.restoreError).toBe(message);
-    expect(auth.user).toBeNull();
+    expect(auth.current.restoreError).toBe(message);
+    expect(auth.current.user).toBeNull();
   });
 
   it.each([
@@ -82,12 +86,12 @@ describe('AuthProvider', () => {
     await renderProvider();
     await screen.findByText('estado:signedOut');
 
-    expect(auth.restoreRetryAfter).toBe(seconds);
+    expect(auth.current.restoreRetryAfter).toBe(seconds);
   });
 
   it.each([
-    ['al recuperar la sesión con el reintento', () => auth.retryRestore()],
-    ['al iniciar sesión con la contraseña', () => auth.signIn({ email: 'ana@correo.cl', password: 'secreta123' })],
+    ['al recuperar la sesión con el reintento', () => auth.current.retryRestore()],
+    ['al iniciar sesión con la contraseña', () => auth.current.signIn({ email: 'ana@correo.cl', password: 'secreta123' })],
   ])('limpia el aviso y la espera %s', async (_kind, action) => {
     // Sin "Once" para el segundo valor: al iniciar sesión no se vuelve a llamar
     // y quedaría en la cola para la prueba siguiente.
@@ -95,13 +99,13 @@ describe('AuthProvider', () => {
     mockedApi.login.mockResolvedValue(user);
     await renderProvider();
     await screen.findByText('estado:signedOut');
-    expect(auth.restoreRetryAfter).toBe(30);
+    expect(auth.current.restoreRetryAfter).toBe(30);
 
     await act(action);
 
     expect(screen.getByText('estado:signedIn')).toBeTruthy();
-    expect(auth.restoreRetryAfter).toBeNull();
-    expect(auth.restoreError).toBeNull();
+    expect(auth.current.restoreRetryAfter).toBeNull();
+    expect(auth.current.restoreError).toBeNull();
   });
 
   it('al reintentar cuando el backend se recupera, entra sin pedir la contraseña', async () => {
@@ -111,11 +115,11 @@ describe('AuthProvider', () => {
     await renderProvider();
     await screen.findByText('estado:signedOut');
 
-    await act(() => auth.retryRestore());
+    await act(() => auth.current.retryRestore());
 
     expect(screen.getByText('estado:signedIn')).toBeTruthy();
-    expect(auth.user).toEqual(user);
-    expect(auth.restoreError).toBeNull();
+    expect(auth.current.user).toEqual(user);
+    expect(auth.current.restoreError).toBeNull();
     expect(mockedApi.login).not.toHaveBeenCalled();
   });
 
@@ -126,10 +130,10 @@ describe('AuthProvider', () => {
     await renderProvider();
     await screen.findByText('estado:signedOut');
 
-    await act(() => auth.retryRestore());
+    await act(() => auth.current.retryRestore());
 
     expect(screen.getByText('estado:signedOut')).toBeTruthy();
-    expect(auth.restoreError).toBe('No se pudo conectar con el servidor.');
+    expect(auth.current.restoreError).toBe('No se pudo conectar con el servidor.');
   });
 
   it('una falla pasajera durante la sesión no saca al usuario', async () => {
@@ -139,11 +143,11 @@ describe('AuthProvider', () => {
     await screen.findByText('estado:signedIn');
 
     await act(async () => {
-      await expect(auth.refreshUser()).rejects.toMatchObject({ status: 503 });
+      await expect(auth.current.refreshUser()).rejects.toMatchObject({ status: 503 });
     });
 
     expect(screen.getByText('estado:signedIn')).toBeTruthy();
-    expect(auth.user).toEqual(user);
+    expect(auth.current.user).toEqual(user);
   });
 
   it('inicia y cierra sesión', async () => {
@@ -153,14 +157,14 @@ describe('AuthProvider', () => {
     await renderProvider();
     await screen.findByText('estado:signedOut');
 
-    await act(() => auth.signIn({ email: 'ana@correo.cl', password: 'secreta123' }));
+    await act(() => auth.current.signIn({ email: 'ana@correo.cl', password: 'secreta123' }));
     expect(screen.getByText('estado:signedIn')).toBeTruthy();
     expect(mockedApi.login).toHaveBeenCalledWith({ email: 'ana@correo.cl', password: 'secreta123' });
 
-    await act(() => auth.signOut());
+    await act(() => auth.current.signOut());
     expect(screen.getByText('estado:signedOut')).toBeTruthy();
     expect(mockedApi.logout).toHaveBeenCalledTimes(1);
-    expect(auth.signOutNotice).toBeNull();
+    expect(auth.current.signOutNotice).toBeNull();
     // El teléfono deja de recibir avisos antes de invalidar la sesión.
     expect(jest.mocked(unregisterPushBeforeSignOut).mock.invocationCallOrder[0]).toBeLessThan(mockedApi.logout.mock.invocationCallOrder[0]!);
   });
@@ -172,12 +176,12 @@ describe('AuthProvider', () => {
     await renderProvider();
     await screen.findByText('estado:signedIn');
 
-    await act(() => auth.signOut());
+    await act(() => auth.current.signOut());
     expect(screen.getByText('estado:signedOut')).toBeTruthy();
-    expect(auth.signOutNotice).toContain('no se pudo confirmar con el servidor');
+    expect(auth.current.signOutNotice).toContain('no se pudo confirmar con el servidor');
 
-    await act(() => auth.signIn({ email: 'ana@correo.cl', password: 'secreta123' }));
-    expect(auth.signOutNotice).toBeNull();
+    await act(() => auth.current.signIn({ email: 'ana@correo.cl', password: 'secreta123' }));
+    expect(auth.current.signOutNotice).toBeNull();
   });
 
   it('actualiza los datos del usuario desde el servidor', async () => {
@@ -186,10 +190,10 @@ describe('AuthProvider', () => {
     await renderProvider();
     await screen.findByText('estado:signedIn');
 
-    await act(() => auth.refreshUser());
+    await act(() => auth.current.refreshUser());
 
     expect(mockedApi.getCurrentUser).toHaveBeenCalledTimes(1);
-    expect(auth.user?.name).toBe('Ana Actualizada');
+    expect(auth.current.user?.name).toBe('Ana Actualizada');
   });
 
   it('vuelve a "sin sesión" cuando la API avisa que la sesión expiró', async () => {
@@ -201,7 +205,7 @@ describe('AuthProvider', () => {
     await act(async () => onExpired());
 
     expect(screen.getByText('estado:signedOut')).toBeTruthy();
-    expect(auth.user).toBeNull();
+    expect(auth.current.user).toBeNull();
   });
 });
 
@@ -249,7 +253,7 @@ describe('AuthProvider al volver a primer plano', () => {
     await renderProvider();
     await screen.findByText('estado:signedIn');
 
-    await act(() => auth.signOut());
+    await act(() => auth.current.signOut());
     await appBecomes('active');
 
     expect(appState.counts().registered).toBeGreaterThan(0);
@@ -263,7 +267,7 @@ describe('AuthProvider al volver a primer plano', () => {
     await renderProvider();
     await screen.findByText('estado:signedOut');
 
-    await act(() => auth.signIn({ email: 'ana@correo.cl', password: 'secreta123' }));
+    await act(() => auth.current.signIn({ email: 'ana@correo.cl', password: 'secreta123' }));
     await appBecomes('active');
 
     expect(renewIfExpiringSoon).toHaveBeenCalledTimes(1);

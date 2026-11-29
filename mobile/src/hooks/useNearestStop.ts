@@ -64,6 +64,7 @@ export function useNearestStop(position: UserPosition | null): UseNearestStopRes
   const failures = useRef(0);
   /** Reintento automático pendiente; mientras exista no se consulta con cada posición. */
   const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const loadRef = useRef<(from: Coordinates) => Promise<void>>(async () => undefined);
 
   const cancelRetry = useCallback(() => {
     if (retryTimer.current) clearTimeout(retryTimer.current);
@@ -98,7 +99,7 @@ export function useNearestStop(position: UserPosition | null): UseNearestStopRes
         setError(errorMessage(e));
         retryTimer.current = setTimeout(() => {
           retryTimer.current = null;
-          if (latest.current) load(latest.current);
+          if (latest.current) void loadRef.current(latest.current);
         }, retryDelay(failures.current));
       } finally {
         if (mounted.current && id === requestId.current) setLoading(false);
@@ -106,6 +107,10 @@ export function useNearestStop(position: UserPosition | null): UseNearestStopRes
     },
     [cancelRetry],
   );
+
+  useEffect(() => {
+    loadRef.current = load;
+  }, [load]);
 
   const latitude = position?.latitude;
   const longitude = position?.longitude;

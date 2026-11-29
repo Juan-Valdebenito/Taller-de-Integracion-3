@@ -1,4 +1,5 @@
 import * as Notifications from 'expo-notifications';
+import { IosAuthorizationStatus } from 'expo-notifications';
 import { Platform } from 'react-native';
 
 import type { ProximityAlert } from '../../alerts/proximityAlerts';
@@ -46,7 +47,7 @@ describe('permiso de notificaciones', () => {
   it('iOS provisional (notificaciones silenciosas) cuenta como concedido', async () => {
     m(Notifications.getPermissionsAsync).mockResolvedValueOnce({
       ...mock.__permission('undetermined'),
-      ios: { status: Notifications.IosAuthorizationStatus.PROVISIONAL },
+      ios: { status: IosAuthorizationStatus.PROVISIONAL },
     });
     await expect(getNotificationPermission()).resolves.toBe('granted');
   });
