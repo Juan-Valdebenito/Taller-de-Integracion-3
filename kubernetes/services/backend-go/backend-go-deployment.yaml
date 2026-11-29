@@ -151,6 +151,12 @@ spec:
                   key: ADMIN_KEY
             - name: GRPC_TIMEOUT
               value: "5s"
+            # ── Micros simuladas en el mapa ──────────────────────
+            # Sin esto el mapa queda vacío: solo mostraría a los conductores
+            # que tengan la app abierta. Una ruta con un conductor real oculta
+            # su micro simulada, en la web y en la app.
+            - name: SIMULATION_ENABLED
+              value: "true"
             # ── Modelo de ocupación (services/prediction_service) ──
             # Si no responde, backend-go usa la ocupación actual.
             - name: PREDICTION_TRANSPORT
