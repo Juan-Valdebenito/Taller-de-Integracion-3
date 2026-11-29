@@ -91,3 +91,40 @@ export function recommendationErrorMessage(error: unknown): string | null {
   const response = (error as { response?: { status?: number; data?: { error?: unknown } } })?.response;
   return response?.status === 400 && typeof response.data?.error === 'string' ? response.data.error : null;
 }
+
+/** Camino por las calles de cada tramo, por línea ("L7B") y paraderos. */
+export type RouteShapes = Record<string, { from_stop_id: string; to_stop_id: string; path: [number, number][] }[]>;
+
+/** Recorridos por las calles de las líneas. Si fallan, las rutas se dibujan rectas. */
+export async function fetchRouteShapes(): Promise<RouteShapes> {
+  const { data } = await apiClient.get<{ lines?: RouteShapes }>('/mapinfo/micro/route-shapes');
+  return data?.lines ?? {};
+}
+
+/** Un tramo del viaje para dibujar en el mapa. */
+export interface TripSegment {
+  mode: 'walk' | 'bus';
+  positions: [number, number][];
+}
+
+/**
+ * Los tramos del viaje: en micro siguen las calles de su línea; a pie, y en micro
+ * si no se conoce el camino, van en línea recta entre los paraderos.
+ */
+export function tripSegments(movements: readonly PlannedMovement[], stops: readonly Stop[], shapes: RouteShapes): TripSegment[] {
+  const stopById = new Map(stops.map((stop) => [stop.id, stop]));
+  const segments: TripSegment[] = [];
+  for (const movement of movements) {
+    const from = stopById.get(movement.from_stop_id);
+    const to = stopById.get(movement.to_stop_id);
+    const street = movement.mode === 'bus' && movement.route_id
+      ? shapes[movement.route_id]?.find((leg) => leg.from_stop_id === movement.from_stop_id && leg.to_stop_id === movement.to_stop_id)
+      : undefined;
+    if (street && street.path.length > 1) {
+      segments.push({ mode: movement.mode, positions: street.path });
+    } else if (from && to) {
+      segments.push({ mode: movement.mode, positions: [[from.latitude, from.longitude], [to.latitude, to.longitude]] });
+    }
+  }
+  return segments;
+}

@@ -25,9 +25,16 @@ type BusSimulator struct {
 	publish         func(ws.BusLocationData)
 	passengerFlow   *service.PassengerFlowService
 	lastFlow        service.PassengerFlowResult
+	// dwellRemaining es cuánto le falta a la micro detenida en un paradero.
+	dwellRemaining float64
 }
 
-const defaultTickDuration = 2 * time.Second
+const (
+	defaultTickDuration = 2 * time.Second
+	// stopDwellSeconds es cuánto se detiene la micro en cada paradero mientras
+	// suben y bajan pasajeros. Es un supuesto: los datos oficiales no lo incluyen.
+	stopDwellSeconds = 20.0
+)
 
 // NewBusSimulator crea un simulador para un bus individual.
 // startIndex permite escalonar los buses en distintas posiciones iniciales
@@ -75,9 +82,17 @@ func (s *BusSimulator) Run(ctx context.Context) {
 }
 
 // tick publica la posición interpolada y avanza el bus según el tiempo del tick.
+// Detenida en un paradero, la micro informa velocidad 0 en el paradero.
 func (s *BusSimulator) tick() {
 	wps := s.routeDef.Waypoints
 	n := len(wps)
+
+	if s.dwellRemaining > 0 {
+		stop, next := wps[s.index], wps[(s.index+1)%n]
+		s.publish(s.locationData(stop.Lat, stop.Lng, calcHeading(stop.Lat, stop.Lng, next.Lat, next.Lng), 0))
+		s.dwellRemaining -= s.tickDur.Seconds() * s.speedMultiplier
+		return
+	}
 
 	curr := wps[s.index]
 	next := wps[(s.index+1)%n]
@@ -93,35 +108,8 @@ func (s *BusSimulator) tick() {
 	// base_travel_time_seconds del esquema de nodos.
 	speed := haversineMeters(curr.Lat, curr.Lng, next.Lat, next.Lng) / segmentDuration * 3.6
 
-	// Fluctuación de pasajeros: ±3 por tick, respetando límites
-	delta := s.rng.Intn(7) - 3 // -3 a +3
-	s.passengers = clampInt(s.passengers+delta, 0, s.routeDef.Capacity)
-
-	// Aplicar efecto de hora punta (aumenta carga en horas pico)
-	hour := time.Now().Hour()
-	if isPeakHour(hour) && s.passengers < int(float64(s.routeDef.Capacity)*0.7) {
-		s.passengers = clampInt(s.passengers+s.rng.Intn(3), 0, s.routeDef.Capacity)
-	}
-
-	data := ws.BusLocationData{
-		BusID:             s.busID,
-		RouteID:           s.routeDef.ID,
-		Latitude:          latitude,
-		Longitude:         longitude,
-		Heading:           heading,
-		Speed:             math.Round(speed*10) / 10,
-		CurrentPassengers: s.passengers,
-		Capacity:          s.routeDef.Capacity,
-		Boardings:         s.lastFlow.Boardings,
-		Alightings:        s.lastFlow.Alightings,
-		StudentBoardings:  s.lastFlow.StudentBoardings,
-		RejectedBoardings: s.lastFlow.RejectedBoardings,
-		TotalBoardings:    s.lastFlow.TotalBoardings,
-		TotalAlightings:   s.lastFlow.TotalAlightings,
-		TotalStudents:     s.lastFlow.TotalStudents,
-	}
-
-	s.publish(data)
+	// Los pasajeros no cambian en movimiento: suben y bajan al llegar a un paradero.
+	s.publish(s.locationData(latitude, longitude, heading, speed))
 
 	// Avanzar por el tramo; un tick largo puede atravesar más de un nodo.
 	s.segmentElapsed += s.tickDur.Seconds() * s.speedMultiplier
@@ -138,7 +126,34 @@ func (s *BusSimulator) tick() {
 			})
 			s.passengers = s.lastFlow.CurrentPassengers
 		}
+		// Solo las líneas con paraderos definidos se detienen; en las demás todos
+		// los puntos cuentan como paradero.
+		if s.routeDef.stopWaypoints != nil && s.routeDef.isStop(s.index) {
+			s.dwellRemaining, s.segmentElapsed = stopDwellSeconds, 0
+			return
+		}
 		segmentDuration = s.segmentDurationSeconds(s.index)
+	}
+}
+
+// locationData es lo que se publica de la micro en una posición.
+func (s *BusSimulator) locationData(latitude, longitude, heading, speed float64) ws.BusLocationData {
+	return ws.BusLocationData{
+		BusID:             s.busID,
+		RouteID:           s.routeDef.ID,
+		Latitude:          latitude,
+		Longitude:         longitude,
+		Heading:           heading,
+		Speed:             math.Round(speed*10) / 10,
+		CurrentPassengers: s.passengers,
+		Capacity:          s.routeDef.Capacity,
+		Boardings:         s.lastFlow.Boardings,
+		Alightings:        s.lastFlow.Alightings,
+		StudentBoardings:  s.lastFlow.StudentBoardings,
+		RejectedBoardings: s.lastFlow.RejectedBoardings,
+		TotalBoardings:    s.lastFlow.TotalBoardings,
+		TotalAlightings:   s.lastFlow.TotalAlightings,
+		TotalStudents:     s.lastFlow.TotalStudents,
 	}
 }
 
@@ -157,22 +172,6 @@ func calcHeading(lat1, lng1, lat2, lng2 float64) float64 {
 	heading := math.Atan2(x, y) * 180 / math.Pi
 	// Normalizar a [0, 360)
 	return math.Mod(heading+360, 360)
-}
-
-// isPeakHour retorna true si la hora está en una franja punta.
-func isPeakHour(hour int) bool {
-	return (hour >= 7 && hour < 9) || (hour >= 12 && hour < 14) || (hour >= 17 && hour < 19)
-}
-
-// clampInt acota v en el rango [min, max].
-func clampInt(v, min, max int) int {
-	if v < min {
-		return min
-	}
-	if v > max {
-		return max
-	}
-	return v
 }
 
 func (s *BusSimulator) segmentDurationSeconds(index int) float64 {

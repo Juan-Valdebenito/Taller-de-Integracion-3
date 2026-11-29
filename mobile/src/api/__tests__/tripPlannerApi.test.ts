@@ -2,7 +2,7 @@ import * as SecureStore from 'expo-secure-store';
 
 import { saveTokens } from '../../storage/tokenStorage';
 import { authHeaderOf, fakeResponse, installFetchMock, type FetchMock } from '../../test-utils/http';
-import { fetchRecommendedRoutes, fetchWeatherTelemetry } from '../tripPlannerApi';
+import { fetchRecommendedRoutes, fetchRouteShapes, fetchWeatherTelemetry, tripSegments, type PlannedMovement } from '../tripPlannerApi';
 
 const mockStore = SecureStore as unknown as { __reset: () => void };
 let fetchMock: FetchMock;
@@ -60,6 +60,32 @@ describe('fetchRecommendedRoutes', () => {
   it('propaga el error del backend con su estado', async () => {
     fetchMock.mockResolvedValueOnce(fakeResponse({ status: 400, body: { error: 'destination stop has no buses' } }));
     await expect(fetchRecommendedRoutes(origin, destination, 'balanced')).rejects.toMatchObject({ status: 400 });
+  });
+});
+
+describe('recorrido por las calles', () => {
+  const stops = [origin, destination, { id: 'PAR-PORTAL-01', name: 'Portal', latitude: -38.7345, longitude: -72.6118 }];
+  const shapes = { L7B: [{ from_stop_id: 'PAR-CSF-01', to_stop_id: 'PAR-DPORT-01', path: [[-38.7369, -72.6013], [-38.7380, -72.5980], [-38.7375, -72.5893]] as [number, number][] }] };
+  const bus = (fromStopId: string, toStopId: string, routeId: string): PlannedMovement => ({
+    from_stop_id: fromStopId, to_stop_id: toStopId, mode: 'bus', route_id: routeId, time_seconds: 300, distance_meters: 1200,
+  });
+
+  it('pide los recorridos sin sesión, porque son públicos', async () => {
+    fetchMock.mockResolvedValueOnce(fakeResponse({ body: { lines: shapes } }));
+    await expect(fetchRouteShapes()).resolves.toEqual(shapes);
+    expect(new URL(fetchMock.mock.calls[0][0]).pathname).toMatch(/\/mapinfo\/micro\/route-shapes$/);
+    expect(authHeaderOf(fetchMock, 0)).toBeUndefined();
+  });
+
+  it('la micro sigue las calles; la caminata y los tramos sin camino van rectos', () => {
+    const walk: PlannedMovement = { from_stop_id: 'PAR-PORTAL-01', to_stop_id: 'PAR-CSF-01', mode: 'walk', time_seconds: 600, distance_meters: 700 };
+    const segments = tripSegments([walk, bus('PAR-CSF-01', 'PAR-DPORT-01', 'L7B'), bus('PAR-DPORT-01', 'PAR-CSF-01', 'L1C')], stops, shapes);
+    expect(segments.map((segment) => [segment.mode, segment.coordinates.length])).toEqual([['walk', 2], ['bus', 3], ['bus', 2]]);
+    expect(segments[1].coordinates[1]).toEqual({ latitude: -38.738, longitude: -72.598 });
+  });
+
+  it('omite los tramos con paraderos desconocidos, como la ubicación del usuario', () => {
+    expect(tripSegments([bus('USER_LOCATION', 'PAR-CSF-01', 'L9')], stops, {})).toEqual([]);
   });
 });
 

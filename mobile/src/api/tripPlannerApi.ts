@@ -49,6 +49,43 @@ export interface WeatherTelemetry {
   longitude: number;
 }
 
+/** Camino por las calles de cada tramo, por línea ("L7B") y paraderos. */
+export type RouteShapes = Record<string, { from_stop_id: string; to_stop_id: string; path: [number, number][] }[]>;
+
+/** Recorridos por las calles de las líneas. Es público, como los paraderos del mapa. */
+export async function fetchRouteShapes(): Promise<RouteShapes> {
+  const response = await apiRequest<{ lines?: RouteShapes } | null>('/mapinfo/micro/route-shapes', { auth: false });
+  return response?.lines ?? {};
+}
+
+/** Un tramo del viaje para dibujar en el mapa. */
+export interface TripSegment {
+  mode: 'walk' | 'bus';
+  coordinates: { latitude: number; longitude: number }[];
+}
+
+/**
+ * Los tramos del viaje: en micro siguen las calles de su línea; a pie, y en micro
+ * si no se conoce el camino, van en línea recta entre los paraderos.
+ */
+export function tripSegments(movements: readonly PlannedMovement[], stops: readonly Stop[], shapes: RouteShapes): TripSegment[] {
+  const stopById = new Map(stops.map((stop) => [stop.id, stop]));
+  const segments: TripSegment[] = [];
+  for (const movement of movements) {
+    const from = stopById.get(movement.from_stop_id);
+    const to = stopById.get(movement.to_stop_id);
+    const street = movement.mode === 'bus' && movement.route_id
+      ? shapes[movement.route_id]?.find((leg) => leg.from_stop_id === movement.from_stop_id && leg.to_stop_id === movement.to_stop_id)
+      : undefined;
+    if (street && street.path.length > 1) {
+      segments.push({ mode: movement.mode, coordinates: street.path.map(([latitude, longitude]) => ({ latitude, longitude })) });
+    } else if (from && to) {
+      segments.push({ mode: movement.mode, coordinates: [from, to].map(({ latitude, longitude }) => ({ latitude, longitude })) });
+    }
+  }
+  return segments;
+}
+
 export async function fetchWeatherTelemetry(): Promise<WeatherTelemetry[]> {
   const to = new Date();
   const from = new Date(to.getTime() - 60 * 60 * 1000);

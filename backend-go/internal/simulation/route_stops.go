@@ -36,3 +36,14 @@ func RouteStops(routeID string) ([]domain.Stop, bool) {
 	}
 	return nil, false
 }
+
+// StreetLegs entrega el camino por las calles de cada tramo de una línea simulada,
+// entre dos paraderos seguidos. Sirve para dibujar las rutas recomendadas sin
+// cruzar edificios. Responde nil si routeID no es una línea simulada.
+func StreetLegs(routeID string) []RouteLeg {
+	legs, simulated := temucoRouteLegs[routeID]
+	if !simulated {
+		return nil
+	}
+	return append([]RouteLeg(nil), legs...)
+}

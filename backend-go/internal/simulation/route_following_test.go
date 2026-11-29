@@ -27,8 +27,8 @@ func distanceToPath(position Waypoint, path []Waypoint) float64 {
 	return nearestMeters
 }
 
-// simulateLap recorre una vuelta completa, con un tick por segundo, y devuelve lo
-// publicado.
+// simulateLap recorre una vuelta completa, con un tick por segundo y las
+// detenciones en los paraderos, y devuelve lo publicado.
 func simulateLap(route RouteDefinition) []ws.BusLocationData {
 	simulator := NewBusSimulator("test-bus", &route, 0, nil, time.Second)
 	simulator.passengerFlow = service.NewPassengerFlowService()
@@ -38,6 +38,7 @@ func simulateLap(route RouteDefinition) []ws.BusLocationData {
 	for _, seconds := range route.waypointSeconds {
 		lapSeconds += seconds
 	}
+	lapSeconds += float64(len(route.stopWaypoints)) * stopDwellSeconds
 	for second := 0.0; second <= lapSeconds; second++ {
 		simulator.tick()
 	}
@@ -84,7 +85,7 @@ func TestBusesStayOnTheStreetsAndReachEveryStop(t *testing.T) {
 			if offset := distanceToPath(position, route.Waypoints); offset > 1 {
 				t.Fatalf("%s is %.0f m off its path", route.ID, offset)
 			}
-			if update.Speed <= 0 || update.Speed > 60 {
+			if update.Speed < 0 || update.Speed > 60 || (update.Speed == 0 && nearestStopMeters(t, route, position) > maxStopOffsetMeters) {
 				t.Fatalf("%s goes at %.1f km/h", route.ID, update.Speed)
 			}
 			if updateIndex > 0 {
@@ -112,20 +113,54 @@ func TestBusesStayOnTheStreetsAndReachEveryStop(t *testing.T) {
 	}
 }
 
-// Los pasajeros suben y bajan solo en los paraderos, no en cada curva.
+// nearestStopMeters es la distancia al paradero más cercano de la línea.
+func nearestStopMeters(t *testing.T, route RouteDefinition, position Waypoint) float64 {
+	t.Helper()
+	nearest := math.Inf(1)
+	for _, leg := range temucoRouteLegs[route.ID] {
+		nearest = math.Min(nearest, waypointDistance(position, graphStopPosition(t, leg.FromStopID)))
+	}
+	return nearest
+}
+
+// Los pasajeros suben y bajan solo en los paraderos, con la micro detenida: nunca
+// cambian en movimiento.
 func TestPassengersOnlyMoveAtStops(t *testing.T) {
 	for _, route := range Routes {
 		updates := simulateLap(route)
 		changes, previousTotal := 0, 0
-		for _, update := range updates {
+		for updateIndex, update := range updates {
 			if total := update.TotalBoardings + update.TotalAlightings; total != previousTotal {
 				changes, previousTotal = changes+1, total
+			}
+			if updateIndex > 0 && update.CurrentPassengers != updates[updateIndex-1].CurrentPassengers && update.Speed != 0 {
+				t.Fatalf("%s changed passengers while moving at %.1f km/h", route.ID, update.Speed)
 			}
 		}
 		// La vuelta empieza en un paradero sin procesarlo, y al terminar puede o no
 		// haber llegado de nuevo a él.
 		if legCount := len(temucoRouteLegs[route.ID]); changes < legCount-1 || changes > legCount {
 			t.Fatalf("%s moved passengers %d times in a lap with %d stops", route.ID, changes, legCount)
+		}
+	}
+}
+
+// En cada paradero la micro se detiene unos 20 segundos y después sigue.
+func TestBusWaitsAtEachStop(t *testing.T) {
+	for _, route := range Routes {
+		stops, stoppedSeconds, longestStop := 0, 0, 0
+		for _, update := range simulateLap(route) {
+			if update.Speed != 0 {
+				stoppedSeconds = 0
+				continue
+			}
+			if stoppedSeconds++; stoppedSeconds == 1 {
+				stops++
+			}
+			longestStop = max(longestStop, stoppedSeconds)
+		}
+		if legCount := len(temucoRouteLegs[route.ID]); stops < legCount-1 || longestStop != int(stopDwellSeconds) {
+			t.Fatalf("%s stopped %d times, the longest for %d s", route.ID, stops, longestStop)
 		}
 	}
 }

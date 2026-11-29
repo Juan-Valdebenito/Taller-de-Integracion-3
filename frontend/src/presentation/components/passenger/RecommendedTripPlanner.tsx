@@ -17,8 +17,11 @@ import {
   fetchWeatherTelemetry,
   recommendationErrorMessage,
   ROUTE_PRIORITIES,
+  fetchRouteShapes,
+  tripSegments,
   type RecommendedRoute,
   type RoutePriority,
+  type RouteShapes,
   type Stop,
   type WeatherTelemetry,
 } from '../../../infrastructure/api/tripPlannerApi';
@@ -167,17 +170,14 @@ function StopPicker({ label, value, stops, excludeId, onSelect }: StopPickerProp
 interface TripLayerProps {
   plan: RecommendedRoute;
   stops: Stop[];
+  shapes: RouteShapes;
   origin: Stop;
   destination: Stop;
 }
 
-function TripLayer({ plan, stops, origin, destination }: TripLayerProps) {
-  const byId = new Map(stops.map((s) => [s.id, s]));
-  const ids = [origin.id, ...plan.movements.map((m) => m.to_stop_id)];
-  const coords = ids
-    .map((id) => byId.get(id))
-    .filter((s): s is Stop => Boolean(s))
-    .map(({ latitude, longitude }) => [latitude, longitude] as [number, number]);
+function TripLayer({ plan, stops, shapes, origin, destination }: TripLayerProps) {
+  // La micro va por las calles; la caminata va punteada porque es aproximada.
+  const segments = tripSegments(plan.movements, stops, shapes);
 
   const endpoints = [
     { stop: origin, label: 'subida', color: '#15803d', fill: '#22c55e' },
@@ -186,12 +186,15 @@ function TripLayer({ plan, stops, origin, destination }: TripLayerProps) {
 
   return (
     <>
-      {coords.length > 1 && (
+      {segments.map((segment, index) => (
         <Polyline
-          positions={coords}
-          pathOptions={{ color: '#f97316', weight: 7, opacity: 1, lineJoin: 'round' }}
+          key={`${segment.mode}-${index}`}
+          positions={segment.positions}
+          pathOptions={segment.mode === 'bus'
+            ? { color: '#f97316', weight: 7, opacity: 1, lineJoin: 'round' }
+            : { color: '#38bdf8', weight: 4, opacity: 0.9, dashArray: '6 9' }}
         />
-      )}
+      ))}
       {endpoints.map(({ stop, label, color, fill }) =>
         stop ? (
           <CircleMarker
@@ -231,6 +234,7 @@ export function RecommendedTripPlanner() {
   const [planning, setPlanning] = useState(false);
   const [planError, setPlanError] = useState('');
   const [collapsed, setCollapsed] = useState(false);
+  const [routeShapes, setRouteShapes] = useState<RouteShapes>({});
 
   const loadStops = useCallback(async () => {
     setStopsLoading(true);
@@ -258,6 +262,8 @@ export function RecommendedTripPlanner() {
     fetchWeatherTelemetry()
       .then(setWeather)
       .catch(() => setWeatherError('No se pudo consultar el clima actual.'));
+    // Sin recorridos, las rutas se dibujan rectas, como antes.
+    fetchRouteShapes().then(setRouteShapes).catch(() => setRouteShapes({}));
   }, [loadStops]);
 
   const findRoute = async () => {
@@ -305,7 +311,7 @@ export function RecommendedTripPlanner() {
     <>
       {/* ── Capa visual en el mapa ── */}
       {activePlan && plannedStops && (
-        <TripLayer plan={activePlan} stops={stops} origin={plannedStops.origin} destination={plannedStops.destination} />
+        <TripLayer plan={activePlan} stops={stops} shapes={routeShapes} origin={plannedStops.origin} destination={plannedStops.destination} />
       )}
 
       {/* ── Panel de control superpuesto ── */}
