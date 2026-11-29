@@ -94,11 +94,25 @@ ellos.
 
 ## Fuente oficial del esquema
 
-El esquema oficial es
-`kubernetes/services/micro_db/micros-db-init-scripts.yaml`, porque es el que usa
-la base desplegada.
+El esquema oficial son las migraciones de `kubernetes/services/micro_service/migrations`.
+`micro_service` aplica las pendientes al iniciar, antes de cargar el grafo.
 
-`init-scripts/01_schema.sql` debe mantenerse igual a ese esquema.
+| Regla | Detalle |
+|---|---|
+| Base vacía | Se crean las cinco tablas. Los datos se cargan aparte |
+| Base creada con los scripts iniciales | No cambia nada y conserva sus datos: solo se registra la versión 1 |
+| Versión aplicada | Se guarda en `micro_schema_migrations`, distinta de la de backend-go |
+| Varias réplicas | Un candado de PostgreSQL evita que migren a la vez |
+| Falla | `micro_service` no inicia, para no trabajar con un esquema a medias |
+| Desactivarlas | `MIGRATIONS_ENABLED=false` |
+
+Para cambiar el esquema se agrega un par `000002_nombre.up.sql` y
+`000002_nombre.down.sql`. **No se modifica una migración ya aplicada.**
+El usuario de la base debe poder crear tablas, y la extensión PostGIS si falta.
+
+`micro_db/micros-db-init-scripts.yaml` y `init-scripts/01_schema.sql` siguen creando
+la base nueva con el esquema de la 000001, y una prueba comprueba que sean iguales.
+Los cambios posteriores van solo en migraciones.
 `init-scripts/02_seed.sql` contiene datos de prueba antiguos y no es fuente de
 datos.
 
@@ -613,7 +627,8 @@ costo de la espera = 300 s × 2,0 = 600
 
 Si se conoce la frecuencia real de una línea, se agrega a `lineHeadwaySeconds`. Por
 ejemplo, con la 7B cada 4 minutos, su espera baja a 2 minutos y las demás líneas
-siguen con el supuesto. Cada respuesta informa el supuesto en
+siguen con el supuesto. Las rutas recomendadas lo corrigen con el GPS (ver Tiempos
+con GPS). Cada respuesta informa el supuesto en
 `cost_weights.assumed_headway_seconds`.
 
 ### Cuándo se espera y cuándo hay transbordo
@@ -777,7 +792,7 @@ Los factores deben seguir siendo al menos 1, para que A* siga encontrando la rut
 | Limitación | Detalle |
 |---|---|
 | **Pesos fijos por prioridad** | El pasajero elige entre cuatro prioridades (ver Preferencias del pasajero), pero no puede ajustar los valores. A alguien con movilidad reducida, caminar podría pesarle más que 5,0 |
-| **La espera es un supuesto** | Sin horarios, cada línea pasa cada 10 minutos. No usa la posición en vivo de las micros para estimar cuándo llega la próxima |
+| **La espera es un supuesto** | Sin horarios, cada línea pasa cada 10 minutos; el GPS corrige ese intervalo solo en las rutas recomendadas. No usa la posición en vivo de las micros para estimar cuándo llega la próxima |
 | **Todo es del momento de la consulta** | La ocupación y el clima no predicen cómo estarán al llegar al paradero o al caminar |
 | **Faltan tiempos del viaje real** | No incluye el tiempo detenido en cada paradero, y la caminata inicial se mide en línea recta |
 | **El costo no es un tiempo** | 3799 segundos equivalentes no significan 63 minutos. La app debe mostrar el tiempo real junto al costo |
@@ -926,6 +941,24 @@ ocupación = pasajeros de todas sus micros / capacidad de todas ellas
 
 Así una micro grande pesa más que una chica. Con 30 de 40 y 6 de 20, la línea va
 al 60 %, no al 52,5 % de un promedio simple.
+
+### Ocupación predicha
+
+Si backend-go tiene configurado el modelo de ocupación
+(`kubernetes/services/prediction_service`), envía la ocupación que tendrá cada línea
+**en 15 minutos**, cuando el pasajero llegue al paradero, en vez de la actual.
+
+| Regla | Detalle |
+|---|---|
+| Cada cuánto | `occupancyforecast` le pregunta al modelo cada 30 segundos, una vez por línea |
+| Qué le envía | Pasajeros y capacidad sumados de la línea, y la hora y el día de Chile |
+| Duración | Una predicción vale 2 minutos. Después se usa la ocupación actual |
+| Sin modelo o si falla | Se usa la ocupación actual, como antes. Se registra `occupancy_forecast_failed` una vez |
+| Valores imposibles | Una predicción menor que 0 o mayor que 2 se ignora |
+
+Sin modelo no se usa el predictor heurístico de backend-go, porque su variación
+aleatoria haría cambiar la ruta entre una consulta y otra. El modelo se entrenó con
+datos simulados: ver su README.
 
 ### Traducción de IDs
 
@@ -1252,9 +1285,8 @@ un 401 como sesión vencida y la cerraría.
 ## Rutas recomendadas
 
 `RecommendRoutes` entrega rutas entre **cualquier origen y cualquier destino**, no
-solo hacia un campus. Cada uno puede ser un paradero o una coordenada. Por ahora
-solo existe en gRPC; la ruta HTTP de backend-go,
-`GET /api/v1/recommendations/route`, es la Tarea 4.
+solo hacia un campus. Cada uno puede ser un paradero o una coordenada. La app y la
+web la usan por backend-go, en `GET /api/v1/recommendations/route`.
 
 ### Cómo se planifica
 
@@ -1332,6 +1364,154 @@ Sin clima conviene caminar; con mal clima, la micro.
 El mensaje de cada error dice qué corregir, y nombra el lado: por ejemplo,
 `origin stop not found` o `no stops near destination`.
 
+### Ruta HTTP
+
+`GET /api/v1/recommendations/route`, en backend-go. Exige sesión, con cualquier rol.
+
+| Parámetro | Obligatorio | Descripción |
+|---|---|---|
+| `origin_stop`, o `origin_lat` y `origin_long` | Sí, uno de los dos | Origen |
+| `destination_stop`, o `destination_lat` y `destination_long` | Sí, uno de los dos | Destino, distinto del origen |
+| `limit` | No | Entre 1 y 5; por defecto, 3 |
+| `priority` | No | `balanced`, `fastest`, `fewest_transfers` o `least_walking`; por defecto, `balanced` |
+| `max_walk_meters` | No | Entre 100 y 1000; por defecto, 1000 |
+| `avoid_crowding` | No | `true` o `false` (también `1` o `0`); por defecto, `true` |
+
+La app no envía la ocupación ni el clima: backend-go los agrega con las micros en
+vivo y `clima_service`. Si vinieran en la URL, se ignoran.
+
+backend-go revisa solo el formato, y `micro_service` las reglas. Hay cuatro casos que
+debe rechazar backend-go, porque por gRPC se perderían:
+
+| Caso | Por qué |
+|---|---|
+| Paradero y coordenada a la vez | El `oneof` solo lleva uno |
+| `limit=0` o `max_walk_meters=0` | En gRPC, 0 significa el valor por defecto |
+| Un número que no cabe en 32 bits | Se convertiría en otro |
+| Un texto con bytes inválidos, como `%FF` | gRPC no puede enviarlo |
+
+### Ejemplo HTTP
+
+```text
+GET /api/v1/recommendations/route?origin_lat=-38.7340&origin_long=-72.6118&destination_stop=PAR-CJP-02&limit=1
+Authorization: Bearer <access token>
+```
+
+Con la 7B casi llena y 3 °C, recomienda la 1C y después la 7A. Es la respuesta de
+`micro_service` con los datos oficiales:
+
+```json
+{
+  "routes": [
+    {
+      "total_time_seconds": 2087,
+      "total_distance_meters": 9006,
+      "transfers": 1,
+      "movements": [
+        { "from_stop_id": "USER_LOCATION", "to_stop_id": "PAR-PORTAL-01", "mode": "walk", "time_seconds": 47, "distance_meters": 56 },
+        { "from_stop_id": "PAR-PORTAL-01", "to_stop_id": "PAR-CSF-01", "mode": "bus", "route_id": "L1C", "trip_id": "L1C-IDA", "time_seconds": 240, "distance_meters": 950 },
+        { "from_stop_id": "PAR-CSF-01", "to_stop_id": "PAR-DPORT-01", "mode": "bus", "route_id": "L1C", "trip_id": "L1C-IDA", "time_seconds": 300, "distance_meters": 1200 },
+        { "from_stop_id": "PAR-DPORT-01", "to_stop_id": "PAR-CJP-02", "mode": "bus", "route_id": "L7A", "trip_id": "L7A-IDA", "time_seconds": 1500, "distance_meters": 6800 }
+      ],
+      "cost": { "ride": 2040, "walk": 94, "wait": 1200, "transfer": 300, "crowding": 0, "weather": 18.8, "total": 3652.8 },
+      "explanation": "1C y después 7A tardan 35 min, más unos 10 min de espera, con 1 transbordo, y requieren caminar 1 cuadra. El clima hace menos cómodo caminar."
+    }
+  ],
+  "total": 1,
+  "cost_weights": { "ride_weight": 1, "walk_weight": 2, "wait_weight": 2, "transfer_penalty_seconds": 300, "assumed_headway_seconds": 600 },
+  "preferences": { "priority": "balanced", "max_walk_meters": 1000, "avoid_crowding": true }
+}
+```
+
+El tiempo no incluye la espera, que va en `cost.wait`. Sin rutas responde 200 con
+`"routes": []`.
+
+### Explicación de la ruta
+
+Cada ruta trae `explanation`, una frase para el pasajero que arma `explanation.go`:
+
+> 1C tarda 20 min, más unos 5 min de espera, y requiere caminar 4 cuadras.
+
+| Parte | Regla |
+|---|---|
+| Tiempo | El total del viaje, con la caminata, redondeado hacia arriba |
+| Espera | La misma estimación que cobra el costo; por eso dice "unos" |
+| Cuadras | 100 m cada una, en `metersPerBlock` |
+| "La 7B va llena." | Si la línea va al 90 % o más y el pasajero quiere evitar micros llenas |
+| "El clima hace menos cómodo caminar." | Si la ruta tiene caminata y el clima la encarece |
+
+### Errores HTTP
+
+| Caso | Estado | Mensaje |
+|---|---|---|
+| URL mal escrita, o dato fuera de las reglas | 400 | Qué corregir |
+| Sin sesión, o sesión inválida | 401 | El de la sesión |
+| Paradero inexistente, o sin paraderos cerca | 404 | Qué lado corregir |
+| La app canceló la petición | 499 | No llega a verlo; sirve para los logs |
+| Error inesperado | 500 | General |
+| `micro_service` rechaza la clave de backend-go | 502 | General; un 401 cerraría la sesión en la app |
+| `micro_service` no responde, no tiene el grafo o es una imagen anterior | 503 | "El servicio de rutas no está disponible" |
+
+Los errores 500, 502 y 503 no muestran el detalle, porque puede incluir direcciones
+internas. Queda en el log, con el evento `recommend_routes_failed`.
+
+### Datos en vivo imposibles
+
+`micro_service` rechaza la petición completa si la ocupación o el clima están fuera de
+rango, y la app recibiría un error por algo que no envió. Por eso backend-go los
+descarta antes (`live_data_limits.go`), también para las rutas a la universidad: una
+línea con más del doble de su capacidad no se envía, y las demás sí. Si un valor del
+clima es imposible, no se envía el clima.
+
+### Tiempos con GPS
+
+Las rutas recomendadas corrigen los tiempos oficiales con las posiciones de las
+micros reales. Sin posiciones, la respuesta es la de siempre.
+
+1. El Hub de backend-go recibe la posición de una micro.
+2. `gpsreport` traduce su línea y cada 5 segundos envía la última posición de cada
+   micro con el gRPC `ReportPositions`. Los conductores publican con el ID de su ruta
+   en la base, así que se traduce con el código de esa ruta.
+3. `micro_service` (`gps_times.go`) mide cuánto tarda cada tramo y cada cuánto pasa
+   cada línea.
+4. `RecommendRoutes` usa esos valores en el costo, el tiempo y la explicación.
+
+```text
+tiempo = (oficial × 2 + suma de observados) / (2 + cantidad de observados)
+Oficial 300 s, una micro tardó 600 s: (300 × 2 + 600) / 3 = 400 s
+```
+
+El intervalo entre micros se corrige igual, desde los 600 s supuestos.
+
+| Regla | Valor | Constante |
+|---|---|---|
+| Pasar por un paradero | A 80 m o menos | `stopRadiusMeters` |
+| Corte de señal aceptado | 5 minutos | `maxGPSGap` |
+| Duración de una observación | 1 hora | `observationMaxAge` |
+| Observaciones guardadas | 20 por tramo y por línea | `maxObservations` |
+| Peso de lo oficial | 2 observaciones | `officialTimeWeight` |
+| Tramo aceptado | De 0,4 a 3 veces lo oficial | `minObservedFactor` y `maxObservedFactor` |
+| Intervalo aceptado | De 1 minuto a 1 hora | `minObservedHeadway` y `maxObservedHeadway` |
+| Hora adelantada aceptada | 1 minuto | `maxFutureGPS` |
+| Posiciones por petición | 500 | `maxReportedPositions` |
+
+Estos valores son supuestos del equipo.
+
+- Una micro se mide desde que pasa por dos paraderos seguidos de su línea. Así no
+  cuenta una que va por la calzada contraria.
+- Las micros simuladas (`sim-`) no se envían: usan los tiempos oficiales o acelerados.
+- Si el envío falla, se registra `gps_report_failed` una vez y las rutas mantienen lo
+  que sabían hasta que venza.
+- Una posición inválida se ignora sin rechazar las demás. Más de 500 dan
+  `InvalidArgument`, y sin grafo se responde `Unavailable`.
+- `cost_weights.assumed_headway_seconds` sigue informando los 600 s supuestos, aunque
+  una línea tenga un intervalo observado.
+
+Limitaciones: los tiempos están en la memoria de `micro_service`, así que se pierden
+al reiniciarlo y cada réplica tiene los suyos. Solo reflejan la última hora, no la
+historia por día y hora. No se usan en las rutas a la universidad ni en
+`/routes/plan`.
+
 ## Despliegue
 
 Las rutas a la universidad necesitan imágenes nuevas de dos servicios:
@@ -1365,9 +1545,8 @@ no envía la ocupación ni el clima.
 
 Con `RecommendRoutes` pasa lo mismo. Si backend-go ya tiene la ruta
 `/api/v1/recommendations/route`, pero `micro_service` es anterior, la función
-responde `Unimplemented`. backend-go debe convertirlo en **503**, como un servicio
-no disponible: hoy `writeRPCError` lo convierte en 500, y la app lo mostraría como
-un error interno.
+responde `Unimplemented`, y backend-go lo convierte en **503**: la app muestra que el
+servicio no está disponible, no un error interno.
 
 ### Comandos
 
@@ -1444,6 +1623,14 @@ En la respuesta se revisa:
 | `cost.total` | Es la suma de los demás componentes | Algún servicio tiene una imagen anterior |
 | `cost.crowding` | Mayor que 0 en alguna ruta, si hay micros llenas | No hay micros publicando, o `micro_service` es anterior a la ocupación |
 | `cost.weather` | Mayor que 0 en alguna ruta, si hace frío, calor, viento o hay mal aire | No hay clima, o `micro_service` es anterior al clima |
+
+Por último, se pide una recomendación. Debe responder 200 con `cost_weights` y
+`preferences`; un 503 indica que falta la imagen nueva de `micro_service`:
+
+```bash
+curl -H "Authorization: Bearer <access token>" \
+  "https://<API_HOST>/api/v1/recommendations/route?origin_stop=PAR-PORTAL-01&destination_stop=PAR-CJP-02"
+```
 
 Que `crowding` o `weather` valgan 0 no siempre es un error: puede que las micros
 vayan vacías o que el día esté templado. Para distinguirlo, se revisan los logs de
@@ -1522,7 +1709,18 @@ go test ./...
 | `RecommendRoutes` por red | La respuesta es idéntica a la calculada directo, con coordenadas en 0,0, `avoid_crowding=false` y el límite en 0 |
 | Clima por red | Sin clima no hay recargo, 0 °C sí es clima, los umbrales son exactos, los recargos se suman hasta 2,0 y solo afectan las caminatas |
 | Errores por red | Cada código con su mensaje exacto, y el orden: primero la clave, después el grafo y al final la petición |
+| Explicación | Textos exactos, cuándo se mencionan la ocupación y el clima, y que la espera coincida con el costo |
 | Recargas del grafo | Peticiones simultáneas mientras el grafo se recarga responden siempre rutas válidas |
+| URL de recomendaciones | Los formatos aceptados, cada error con su mensaje, y que lo leído llegue igual por gRPC |
+| JSON de recomendaciones | El texto exacto, el orden de `micro_service`, listas vacías y no `null` |
+| Errores HTTP de recomendaciones | Cada estado, sin detalles internos y nunca 401 por la clave interna |
+| Ruta de recomendaciones | Con sesión responde 200; sin ella, 401 sin llamar a `micro_service` |
+| Cadena de recomendaciones | De la petición HTTP a gRPC real y de vuelta: datos en vivo, errores, cancelación y 20 pasajeros a la vez |
+| Tiempos con GPS | Los promedios a mano, qué lecturas se ignoran, que venzan en una hora y que la búsqueda siga coincidiendo con la fuerza bruta |
+| Posiciones por red | Del Hub a gRPC real con la clave y la línea traducida, sin micros simuladas, y cómo cambian la recomendación |
+| Migraciones | Pares y numeración, igualdad con los scripts iniciales, base vacía, base existente con sus datos, varias réplicas y una migración con errores. Las de base necesitan `TEST_DATABASE_URL` |
+| Ocupación predicha | Una consulta por línea con la hora de Chile, reemplaza a la actual, vence en 2 minutos, se ignora si es imposible, y llega por HTTP real a `micro_service` |
+| Datos en vivo imposibles | No se envían, y los demás sí |
 
 `PAR-CJP-02` ↔ `PAR-DPORT-01` está registrado en la prueba como excepción conocida
 de velocidad. Si el equipo corrige el dato, se quita esa excepción. Cualquier otro
@@ -1557,7 +1755,9 @@ prueba confirma que el planificador entrega ese tiempo y esa distancia.
 | El clima no considera la lluvia: `clima_service` no la guarda | Que `clima_service` guarde la lluvia de Open-Meteo |
 | El clima depende de que `clima_simulator` pueda salir a internet para consultar Open-Meteo | Confirmar en el cluster |
 | Muchas ubicaciones de Temuco quedan a más de 1000 m de un paradero de la red, porque esta tiene 7 paraderos | Cargar el catálogo y agregar recorridos |
-| `RecommendRoutes` todavía no tiene ruta HTTP: la app no puede usarla | Tarea 4: `GET /api/v1/recommendations/route` en backend-go |
-| `writeRPCError` convierte `Unimplemented` en 500; con una imagen anterior de `micro_service`, la ruta nueva respondería un error interno | Tarea 4: convertirlo en 503 |
+| La app y la web todavía no usan `/recommendations/route`: piden `/integrations/micro/routes/plan` y calculan las preferencias por su cuenta | Tarea de frontend y móvil |
 | backend-go no envía las preferencias del pasajero a `PlanUniversityRoutes` | Tarea aparte en backend-go |
+| La ocupación en vivo no traduce la ruta de los conductores reales, que publican con el ID de la base | Tarea aparte: usar el código de la ruta, como en `gpsreport` |
+| Los tiempos con GPS no guardan historia | Consultar las posiciones guardadas por `micro_telemetry` |
+| Las migraciones se probaron en PostgreSQL 17 sin PostGIS, con texto en lugar de geometrías | Ejecutar las pruebas con `TEST_DATABASE_URL` en un servidor con PostGIS |
 | No se pudo probar con el detector de carreras (`go test -race`), porque necesita gcc | Instalar gcc o probarlo en el CI |

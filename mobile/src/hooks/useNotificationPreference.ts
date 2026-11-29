@@ -56,7 +56,7 @@ export function useNotificationPreference(): UseNotificationPreferenceResult {
 
   useEffect(() => {
     mounted.current = true;
-    refresh();
+    void Promise.resolve().then(refresh);
     const subscription = AppState.addEventListener('change', (state) => {
       if (state === 'active') refresh();
     });

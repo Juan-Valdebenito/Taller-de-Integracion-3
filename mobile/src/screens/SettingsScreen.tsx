@@ -136,7 +136,7 @@ export function SettingsScreen() {
         </Text>
         <Card style={styles.card}>
           <Text style={styles.label}>Tema</Text>
-          <Text style={styles.description}>"Sistema" usa el modo claro u oscuro configurado en tu teléfono.</Text>
+          <Text style={styles.description}>&quot;Sistema&quot; usa el modo claro u oscuro configurado en tu teléfono.</Text>
           <SegmentedControl
             label="Tema"
             options={THEME_OPTIONS}

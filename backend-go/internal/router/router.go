@@ -156,6 +156,10 @@ func Setup(
 		}
 	}
 
+	// Recorrido por las calles de las líneas simuladas, para dibujar las rutas
+	// recomendadas sin cruzar edificios. Público como los paraderos del mapa.
+	api.GET("/mapinfo/micro/route-shapes", handler.RouteShapes)
+
 	// Proxies gRPC hacia los microservicios de clima y transporte de micros
 	if grpcH != nil {
 		grpcGroup := api.Group("/integrations", auth())
@@ -168,6 +172,9 @@ func Setup(
 			grpcGroup.GET("/micro/campuses", grpcH.ListCampuses)
 			grpcGroup.GET("/micro/routes/university", grpcH.PlanUniversityRoutes)
 		}
+		// Rutas entre cualquier origen y destino, según las preferencias del pasajero.
+		api.GET("/recommendations/route", auth(), grpcH.RecommendRoutes)
+
 		grpcNoAuth := api.Group("/mapinfo")
 		{
 			grpcNoAuth.GET("/climate/telemetry", grpcH.ListTelemetry)

@@ -7,6 +7,7 @@
  * build con EAS.
  */
 import * as Notifications from 'expo-notifications';
+import { AndroidImportance, IosAuthorizationStatus, PermissionStatus, type NotificationPermissionsStatus } from 'expo-notifications';
 import { Platform } from 'react-native';
 
 import type { ProximityAlert } from '../alerts/proximityAlerts';
@@ -26,11 +27,11 @@ export const SILENT_ALERTS_CHANNEL_ID = 'proximity-alerts-silent';
 /** Canal de los avisos que manda backend-go sobre los reclamos (mismo id que push.ComplaintChannelID). */
 export const COMPLAINT_CHANNEL_ID = 'complaint-updates';
 
-function toPermission(status: Notifications.NotificationPermissionsStatus): NotificationPermission {
-  if (status.granted || status.ios?.status === Notifications.IosAuthorizationStatus.PROVISIONAL) {
+function toPermission(status: NotificationPermissionsStatus): NotificationPermission {
+  if (status.granted || status.ios?.status === IosAuthorizationStatus.PROVISIONAL) {
     return 'granted';
   }
-  if (status.status === Notifications.PermissionStatus.UNDETERMINED) {
+  if (status.status === PermissionStatus.UNDETERMINED) {
     return 'undetermined';
   }
   return status.canAskAgain ? 'denied' : 'blocked';
@@ -68,21 +69,21 @@ export async function setupNotifications(): Promise<void> {
       Notifications.setNotificationChannelAsync(ALERTS_CHANNEL_ID, {
         name: 'Alertas de proximidad',
         description: 'Micros que se acercan a tu paradero.',
-        importance: Notifications.AndroidImportance.HIGH,
+        importance: AndroidImportance.HIGH,
         enableVibrate: true,
         vibrationPattern: [0, 250, 150, 250],
       }),
       Notifications.setNotificationChannelAsync(SILENT_ALERTS_CHANNEL_ID, {
         name: 'Alertas de proximidad (sin vibración)',
         description: 'Micros que se acercan a tu paradero, sin vibrar.',
-        importance: Notifications.AndroidImportance.HIGH,
+        importance: AndroidImportance.HIGH,
         enableVibrate: false,
         vibrationPattern: null,
       }),
       Notifications.setNotificationChannelAsync(COMPLAINT_CHANNEL_ID, {
         name: 'Respuestas a tus reclamos',
         description: 'Avisos cuando cambia el estado de un reclamo o te responden.',
-        importance: Notifications.AndroidImportance.DEFAULT,
+        importance: AndroidImportance.DEFAULT,
       }),
     ]);
   }

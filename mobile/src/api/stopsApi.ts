@@ -1,6 +1,7 @@
 /**
  * Paraderos oficiales desde backend-go: GET /api/v1/mapinfo/micro/stops,
- * proxy gRPC hacia micro_service (paraderos reales de Temuco).
+ * proxy gRPC hacia micro_service (paraderos reales de Temuco). La ruta anterior,
+ * /integrations/micro/stops, ya no existe.
  */
 import { isValidCoordinates, type Coordinates, type Stop } from '../location/geo';
 import { apiRequest } from './client';

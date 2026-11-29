@@ -21,10 +21,8 @@ export function useAdminDashboard(): UseAdminDashboardResult {
   const [error, setError] = useState<string | null>(null);
   const requestId = useRef(0);
 
-  const refresh = useCallback(async () => {
+  const load = useCallback(async () => {
     const id = ++requestId.current;
-    setLoading(true);
-    setError(null);
     try {
       const result = await fetchComplaintStats();
       if (id === requestId.current) setStats(result);
@@ -36,8 +34,14 @@ export function useAdminDashboard(): UseAdminDashboardResult {
   }, []);
 
   useEffect(() => {
-    void refresh();
-  }, [refresh]);
+    void Promise.resolve().then(load);
+  }, [load]);
+
+  const refresh = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    await load();
+  }, [load]);
 
   return { stats, loading, error, refresh };
 }

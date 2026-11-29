@@ -159,6 +159,8 @@ type Server struct {
 	pool  *pgxpool.Pool
 	store *GraphStore
 	admin string
+	// gpsTimes son los tiempos observados con el GPS; nil significa sin GPS.
+	gpsTimes *GPSTimes
 }
 type errorResponse struct {
 	Error string `json:"error"`
@@ -441,6 +443,11 @@ func main() {
 		log.Fatalf("configuración de pesos inválida: %v", err)
 	}
 	configuredCostWeights = weights
+	precipitationThresholds, err := loadPrecipitationThresholdsFromEnv()
+	if err != nil {
+		log.Fatalf("configuración de umbrales de precipitación inválida: %v", err)
+	}
+	configuredPrecipitationThresholds = precipitationThresholds
 
 	ctx := context.Background()
 	pool, err := pgxpool.New(ctx, config.DatabaseURL)
@@ -451,6 +458,9 @@ func main() {
 	if err := pool.Ping(ctx); err != nil {
 		log.Fatalf("could not connect to database: %v", err)
 	}
+	if err := prepareSchema(config.DatabaseURL, os.Getenv("MIGRATIONS_ENABLED")); err != nil {
+		log.Fatalf("could not apply migrations (MIGRATIONS_ENABLED=false skips them): %v", err)
+	}
 	store := &GraphStore{}
 	graph := NewTransitGraph()
 	if err := graph.LoadFromDB(ctx, pool); err != nil {
@@ -459,7 +469,7 @@ func main() {
 		store.Replace(graph)
 		log.Printf("graph loaded: %d stops, %d edges", len(graph.Stops), graph.EdgeCount())
 	}
-	service := &Server{pool: pool, store: store, admin: config.AdminKey}
+	service := &Server{pool: pool, store: store, admin: config.AdminKey, gpsTimes: NewGPSTimes()}
 	server := &http.Server{Addr: ":" + config.Port, Handler: service.routes(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second}
 	grpcListener, err := net.Listen("tcp", ":"+env("GRPC_PORT", "9091"))
 	if err != nil {

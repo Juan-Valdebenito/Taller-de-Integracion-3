@@ -94,11 +94,14 @@ export function PassengerMapPage() {
         setRoutes(routeOptions);
         setRouteNames(names);
         setRoutesMessage(null);
-        void Promise.all(activeRoutes.map(async (route) => {
+        // Las líneas simuladas también: backend-go entrega sus paraderos, y con ellos
+        // el mapa muestra la próxima parada de sus micros.
+        const routeIdsWithStops = Array.from(mergedRoutes.keys());
+        void Promise.all(routeIdsWithStops.map(async (routeId) => {
           try {
-            return [route.id, await routesApi.getStops(route.id)] as const;
+            return [routeId, await routesApi.getStops(routeId)] as const;
           } catch {
-            return [route.id, []] as const;
+            return [routeId, []] as const;
           }
         })).then((entries) => {
           if (active) setRouteStopsByRoute(Object.fromEntries(entries));

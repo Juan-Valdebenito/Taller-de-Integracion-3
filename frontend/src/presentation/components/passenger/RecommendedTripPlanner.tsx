@@ -3,18 +3,25 @@
  *
  * Control superpuesto en el mapa Leaflet que permite al pasajero planificar un viaje:
  *  - Buscador de paradero de subida y bajada (con filtro de texto)
- *  - Llama a fetchRouteAlternatives y muestra la ruta recomendada + alternativas
+ *  - Prioridad del pasajero (equilibrada, llegar antes, menos transbordos, caminar menos)
+ *  - Llama a fetchRecommendedRoutes y muestra la ruta recomendada, sus alternativas
+ *    y la explicación de cada una
  *  - Dibuja en el mapa: Polyline naranja (recorrido) + CircleMarker verde (subida) y rojo (bajada)
- *  - Muestra tiempo total estimado
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CircleMarker, Polyline, Popup } from 'react-leaflet';
 import {
   fetchAllStops,
-  fetchRouteAlternatives,
+  fetchRecommendedRoutes,
   fetchWeatherTelemetry,
-  type RoutePlan,
+  recommendationErrorMessage,
+  ROUTE_PRIORITIES,
+  fetchRouteShapes,
+  tripSegments,
+  type RecommendedRoute,
+  type RoutePriority,
+  type RouteShapes,
   type Stop,
   type WeatherTelemetry,
 } from '../../../infrastructure/api/tripPlannerApi';
@@ -59,7 +66,9 @@ function weatherForStop(records: WeatherTelemetry[], stop: Stop | null): Weather
 
 function weatherAlerts(weather: WeatherTelemetry): string[] {
   const alerts: string[] = [];
-  if (weather.humidity_pct >= 85) alerts.push('Alta humedad: posible lluvia o ambiente muy húmedo.');
+  if (weather.precipitation_mm >= 7.6) alerts.push(`Lluvia intensa (${weather.precipitation_mm.toFixed(1)} mm): precaución en los tramos a pie.`);
+  else if (weather.precipitation_mm >= 2.5) alerts.push(`Precipitación de ${weather.precipitation_mm.toFixed(1)} mm: considera protegerte de la lluvia.`);
+  if (weather.humidity_pct >= 85) alerts.push('Humedad elevada: ambiente húmedo durante el recorrido.');
   if (weather.temperature_c >= 30) alerts.push(`Calor elevado (${Math.round(weather.temperature_c)} °C): lleva agua y protege tu ruta peatonal.`);
   if (weather.temperature_c <= 8) alerts.push(`Temperatura baja (${Math.round(weather.temperature_c)} °C): considera abrigo para caminar.`);
   if (weather.wind_speed_kmh >= 30) alerts.push(`Viento fuerte (${Math.round(weather.wind_speed_kmh)} km/h): precaución al esperar.`);
@@ -68,7 +77,7 @@ function weatherAlerts(weather: WeatherTelemetry): string[] {
   return alerts;
 }
 
-function routeWeatherAlert(plan: RoutePlan, weather: WeatherTelemetry): string | null {
+function routeWeatherAlert(plan: RecommendedRoute, weather: WeatherTelemetry): string | null {
   const walkingSeconds = plan.movements
     .filter((movement) => movement.mode === 'walk')
     .reduce((total, movement) => total + movement.time_seconds, 0);
@@ -159,20 +168,17 @@ function StopPicker({ label, value, stops, excludeId, onSelect }: StopPickerProp
 // ── Capa visual en el mapa ────────────────────────────────────────────────────
 
 interface TripLayerProps {
-  plan: RoutePlan;
+  plan: RecommendedRoute;
   stops: Stop[];
+  shapes: RouteShapes;
+  origin: Stop;
+  destination: Stop;
 }
 
-function TripLayer({ plan, stops }: TripLayerProps) {
-  const byId = new Map(stops.map((s) => [s.id, s]));
-  const ids = [plan.origin_stop_id, ...plan.movements.map((m) => m.to_stop_id)];
-  const coords = ids
-    .map((id) => byId.get(id))
-    .filter((s): s is Stop => Boolean(s))
-    .map(({ latitude, longitude }) => [latitude, longitude] as [number, number]);
+function TripLayer({ plan, stops, shapes, origin, destination }: TripLayerProps) {
+  // La micro va por las calles; la caminata va punteada porque es aproximada.
+  const segments = tripSegments(plan.movements, stops, shapes);
 
-  const origin = byId.get(plan.origin_stop_id);
-  const destination = byId.get(plan.destination_stop_id);
   const endpoints = [
     { stop: origin, label: 'subida', color: '#15803d', fill: '#22c55e' },
     { stop: destination, label: 'bajada', color: '#b91c1c', fill: '#ef4444' },
@@ -180,12 +186,15 @@ function TripLayer({ plan, stops }: TripLayerProps) {
 
   return (
     <>
-      {coords.length > 1 && (
+      {segments.map((segment, index) => (
         <Polyline
-          positions={coords}
-          pathOptions={{ color: '#f97316', weight: 7, opacity: 1, lineJoin: 'round' }}
+          key={`${segment.mode}-${index}`}
+          positions={segment.positions}
+          pathOptions={segment.mode === 'bus'
+            ? { color: '#f97316', weight: 7, opacity: 1, lineJoin: 'round' }
+            : { color: '#38bdf8', weight: 4, opacity: 0.9, dashArray: '6 9' }}
         />
-      )}
+      ))}
       {endpoints.map(({ stop, label, color, fill }) =>
         stop ? (
           <CircleMarker
@@ -216,17 +225,23 @@ export function RecommendedTripPlanner() {
   const [weatherError, setWeatherError] = useState('');
   const [origin, setOrigin] = useState<Stop | null>(null);
   const [destination, setDestination] = useState<Stop | null>(null);
-  const [plans, setPlans] = useState<RoutePlan[] | null>(null);
+  const [priority, setPriority] = useState<RoutePriority>('balanced');
+  const [plans, setPlans] = useState<RecommendedRoute[] | null>(null);
+  // Las rutas guardan los paraderos con que se pidieron, por si el pasajero cambia
+  // la selección antes de una nueva búsqueda.
+  const [plannedStops, setPlannedStops] = useState<{ origin: Stop; destination: Stop } | null>(null);
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [planning, setPlanning] = useState(false);
   const [planError, setPlanError] = useState('');
   const [collapsed, setCollapsed] = useState(false);
+  const [routeShapes, setRouteShapes] = useState<RouteShapes>({});
 
   const loadStops = useCallback(async () => {
     setStopsLoading(true);
     setStopsError('');
     try {
-      setStops(await fetchAllStops());
+      const data = await fetchAllStops();
+      setStops(data.sort((a, b) => a.name.localeCompare(b.name, 'es')));
     } catch (error) {
       const status = (error as { response?: { status?: number } } | null)?.response?.status;
       setStopsError(
@@ -241,27 +256,37 @@ export function RecommendedTripPlanner() {
 
   // Cargar paraderos y clima al montar
   useEffect(() => {
-    void loadStops();
+    fetchAllStops()
+      .then((data) => setStops(data.sort((a, b) => a.name.localeCompare(b.name, 'es'))))
+      .catch(() => setStopsError('No se pudieron cargar los paraderos.'));
     fetchWeatherTelemetry()
       .then(setWeather)
-      .catch(() => setWeatherError('No se pudo cargar la información climática.'));
+      .catch(() => setWeatherError('No se pudo consultar el clima actual.'));
+    // Sin recorridos, las rutas se dibujan rectas, como antes.
+    fetchRouteShapes().then(setRouteShapes).catch(() => setRouteShapes({}));
   }, [loadStops]);
 
   const findRoute = async () => {
     if (!origin || !destination) return;
+    // Las rutas recomendadas exigen sesión; sin ella, el cliente enviaría al login.
+    if (!localStorage.getItem('token')) {
+      setPlanError('Inicia sesión para ver las rutas recomendadas.');
+      return;
+    }
     setPlanning(true);
     setPlanError('');
     setPlans(null);
     setSelectedIndex(0);
     try {
-      const result = await fetchRouteAlternatives(origin, destination);
+      const result = await fetchRecommendedRoutes(origin, destination, priority);
       if (result.length === 0) {
         setPlanError('No encontramos un recorrido entre esos paraderos.');
       } else {
         setPlans(result);
+        setPlannedStops({ origin, destination });
       }
-    } catch {
-      setPlanError('No se pudieron calcular los recorridos. Intenta de nuevo.');
+    } catch (error) {
+      setPlanError(recommendationErrorMessage(error) ?? 'No se pudieron calcular los recorridos. Intenta de nuevo.');
     } finally {
       setPlanning(false);
     }
@@ -285,7 +310,9 @@ export function RecommendedTripPlanner() {
   return (
     <>
       {/* ── Capa visual en el mapa ── */}
-      {activePlan && <TripLayer plan={activePlan} stops={stops} />}
+      {activePlan && plannedStops && (
+        <TripLayer plan={activePlan} stops={stops} shapes={routeShapes} origin={plannedStops.origin} destination={plannedStops.destination} />
+      )}
 
       {/* ── Panel de control superpuesto ── */}
       <div className={`tpp-panel${collapsed ? ' tpp-collapsed' : ''}`}>
@@ -330,6 +357,10 @@ export function RecommendedTripPlanner() {
                     <strong>{Math.round(currentWeather.wind_speed_kmh)} km/h</strong>
                   </div>
                   <div className="tpp-weather-card">
+                    <span>🌧️ Precipitación</span>
+                    <strong>{currentWeather.precipitation_mm.toFixed(1)} mm</strong>
+                  </div>
+                  <div className="tpp-weather-card">
                     <span>PM2.5</span>
                     <strong>{Math.round(currentWeather.pm25_ug_m3)} µg/m³</strong>
                   </div>
@@ -358,6 +389,19 @@ export function RecommendedTripPlanner() {
               onSelect={(s) => { setDestination(s); setPlans(null); }}
             />
 
+            <label className="tpp-stop-field">
+              <span className="tpp-field-label">Prioridad</span>
+              <select
+                className="tpp-priority"
+                value={priority}
+                onChange={(event) => { setPriority(event.target.value as RoutePriority); setPlans(null); }}
+              >
+                {ROUTE_PRIORITIES.map((option) => (
+                  <option key={option.id} value={option.id}>{option.label}</option>
+                ))}
+              </select>
+            </label>
+
             {/* Acciones */}
             <div className="tpp-actions">
               <button
@@ -384,6 +428,9 @@ export function RecommendedTripPlanner() {
                 <p className="tpp-results-label">
                   {plans.length} recorrido{plans.length !== 1 ? 's' : ''} encontrado{plans.length !== 1 ? 's' : ''}
                 </p>
+                {activePlan?.explanation && (
+                  <p className="tpp-route-explanation" role="status">{activePlan.explanation}</p>
+                )}
                 {activeRouteWeatherAlert && (
                   <p className="tpp-route-weather-alert" role="status">
                     {activeRouteWeatherAlert}
@@ -391,7 +438,7 @@ export function RecommendedTripPlanner() {
                 )}
                 {plans.map((plan, idx) => (
                   <button
-                    key={`${plan.origin_stop_id}-${plan.destination_stop_id}-${idx}`}
+                    key={`${plan.cost.total}-${idx}`}
                     type="button"
                     className={`tpp-plan-row${idx === selectedIndex ? ' tpp-plan-active' : ''}`}
                     onClick={() => setSelectedIndex(idx)}

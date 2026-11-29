@@ -1,5 +1,5 @@
 import { LinearGradient } from 'expo-linear-gradient';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ActivityIndicator, Animated, Text, View } from 'react-native';
 
 import type { ConnectionStatus } from '../../realtime/types';
@@ -13,10 +13,10 @@ import { makeStyles } from '../../theme';
 export function ConnectionOverlay({ status }: { status: ConnectionStatus }) {
   const styles = useStyles();
   const [wasConnected, setWasConnected] = useState(false);
-  const bar = useRef(new Animated.Value(0)).current;
+  const [bar] = useState(() => new Animated.Value(0));
 
   useEffect(() => {
-    if (status === 'connected') setWasConnected(true);
+    if (status === 'connected') void Promise.resolve().then(() => setWasConnected(true));
   }, [status]);
 
   const visible = wasConnected && status !== 'connected';

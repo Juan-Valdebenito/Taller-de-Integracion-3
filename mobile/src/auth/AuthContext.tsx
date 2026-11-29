@@ -58,9 +58,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setRestoreRetryAfter(null);
   }, []);
 
-  const restore = useCallback(async () => {
-    setStatus('loading');
-    clearRestoreError();
+  const restoreSession = useCallback(async () => {
     try {
       const restored = await authApi.restoreSession();
       setUser(restored);
@@ -73,16 +71,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setRestoreError(error instanceof ApiError ? error.message : 'No se pudo recuperar la sesión.');
       setRestoreRetryAfter(error instanceof ApiError && error.status === 429 ? (error.retryAfter ?? 60) : null);
     }
-  }, [clearRestoreError]);
+  }, []);
+
+  const retryRestore = useCallback(async () => {
+    setStatus('loading');
+    clearRestoreError();
+    await restoreSession();
+  }, [clearRestoreError, restoreSession]);
 
   useEffect(() => {
     setSessionExpiredHandler(() => {
       setUser(null);
       setStatus('signedOut');
     });
-    restore();
+    void Promise.resolve().then(restoreSession);
     return () => setSessionExpiredHandler(null);
-  }, [restore]);
+  }, [restoreSession]);
 
   // Al volver a primer plano con la sesión iniciada, renueva el access token si
   // está por vencer: dura ~15 min y la app pudo quedar mucho rato en segundo
@@ -148,10 +152,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       signIn,
       signUp,
       signOut,
-      retryRestore: restore,
+      retryRestore,
       refreshUser,
     }),
-    [status, user, restoreError, restoreRetryAfter, signOutNotice, signIn, signUp, signOut, restore, refreshUser],
+    [status, user, restoreError, restoreRetryAfter, signOutNotice, signIn, signUp, signOut, retryRestore, refreshUser],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

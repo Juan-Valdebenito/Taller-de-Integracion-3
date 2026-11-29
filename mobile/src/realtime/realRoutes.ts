@@ -21,10 +21,25 @@ export const FALLBACK_ROUTES: RealRoute[] = DEFAULT_ROUTE_IDS.map((id) => ({
   stops: [],
 }));
 
-export function routesWithFallback(real: readonly RealRoute[]): RealRoute[] {
-  const merged = new Map(FALLBACK_ROUTES.map((route) => [route.id, route]));
+export function routesWithFallback(real: readonly RealRoute[], fallback: readonly RealRoute[] = FALLBACK_ROUTES): RealRoute[] {
+  const merged = new Map(fallback.map((route) => [route.id, route]));
   for (const route of real) merged.set(route.id, route);
   return [...merged.values()];
+}
+
+/**
+ * Las líneas de respaldo con sus paraderos. No están en la base, pero backend-go
+ * entrega los del simulador; con ellos se ve la próxima parada de sus micros. Nunca
+ * falla: sin paraderos, la línea queda como antes.
+ */
+export async function fetchFallbackRoutes(): Promise<RealRoute[]> {
+  return Promise.all(FALLBACK_ROUTES.map(async (route) => {
+    try {
+      return { ...route, stops: await fetchRouteStops(route.id) };
+    } catch {
+      return route;
+    }
+  }));
 }
 
 /** Rutas y paraderos activos de la base; nunca añade líneas locales de ejemplo. */
@@ -77,16 +92,19 @@ export function useRealRoutes(enabled = true): {
   useEffect(() => {
     if (!enabled) return;
     let active = true;
+    const fallbackRoutes = fetchFallbackRoutes();
     fetchRealRoutes()
-      .then((result) => {
+      .then(async (result) => {
+        const fallback = await fallbackRoutes;
         if (active) {
-          setRoutes(routesWithFallback(result));
+          setRoutes(routesWithFallback(result, fallback));
           setError(result.length === 0 ? 'No hay rutas activas; se mantienen las líneas de respaldo.' : null);
         }
       })
-      .catch(() => {
+      .catch(async () => {
+        const fallback = await fallbackRoutes;
         if (active) {
-          setRoutes(FALLBACK_ROUTES);
+          setRoutes(fallback);
           setError('No se pudieron cargar las rutas del backend; se mantienen las líneas de respaldo.');
         }
       })

@@ -3,15 +3,17 @@
 # Única versión del Deployment (une las variables gRPC de Ignacio con probes y
 # métricas). El Service está en backend-go-service.yaml (misma carpeta) y la
 # entrada pública en kubernetes/ingress/backend-go-ingress.yaml.
-# Se despliega con: bash kubernetes/deploy.sh app apply
+# Se despliega con: bash kubernetes/deploy.sh foundation apply
 #
 # Cuentas del cluster:
 #   - Este backend, la BD transporte_db y el Ingress corren en la cuenta de Tomás
 #     (deploy.sh cambia el namespace según kubernetes/cluster.env).
-#   - Clima corre en student-iglausser y micros/NATS en student-jvaldebenito.
+#   - Clima corre en student-iglausser, micros en student-tpenroz y NATS en
+#     student-jvaldebenito.
 #
 # Requisitos previos en el MISMO namespace (los Secrets no se comparten entre namespaces):
-#   ConfigMap transporte-db-configmap · Secrets transporte-db-secrets, clima-client-secrets, micros-secrets
+#   ConfigMaps backend-go-configmap, transporte-db-configmap · Secrets
+#   transporte-db-secrets, clima-client-secrets, micros-secrets
 #   y la BD transporte-db-svc levantada.
 apiVersion: apps/v1
 kind: Deployment
@@ -42,7 +44,7 @@ spec:
         - name: backend-go
           # deploy.sh la reemplaza por <DOCKERHUB_USER>/backend-go:<BACKEND_GO_IMAGE_TAG> (cluster.env).
           # Construir desde la raíz del repo: docker build -f backend-go/Dockerfile -t <usuario>/backend-go:v1 .
-          image: <DOCKERHUB_USER>/backend-go:v1
+          image: <DOCKERHUB_USER>/backend-go:<BACKEND_GO_IMAGE_TAG>
           imagePullPolicy: Always
           ports:
             - name: http
@@ -128,14 +130,20 @@ spec:
             #   value: "10.0.0.0/8"
             # ── gRPC hacia los microservicios de Ignacio ──
             - name: CLIMATE_GRPC_TARGET
-              value: "clima-service-svc.<REALTIME_NAMESPACE>.svc.cluster.local:9090"
+              valueFrom:
+                configMapKeyRef:
+                  name: backend-go-configmap
+                  key: CLIMATE_GRPC_TARGET
             - name: CLIMATE_API_KEY
               valueFrom:
                 secretKeyRef:
                   name: clima-client-secrets
                   key: WEATHER_API_KEY
             - name: MICRO_GRPC_TARGET
-              value: "micros-service-svc.<APP_NAMESPACE>.svc.cluster.local:9091"
+              valueFrom:
+                configMapKeyRef:
+                  name: backend-go-configmap
+                  key: MICRO_GRPC_TARGET
             - name: MICRO_API_KEY
               valueFrom:
                 secretKeyRef:
@@ -143,6 +151,20 @@ spec:
                   key: ADMIN_KEY
             - name: GRPC_TIMEOUT
               value: "5s"
+            # ── Micros simuladas en el mapa ──────────────────────
+            # Sin esto el mapa queda vacío: solo mostraría a los conductores
+            # que tengan la app abierta. Una ruta con un conductor real oculta
+            # su micro simulada, en la web y en la app.
+            - name: SIMULATION_ENABLED
+              value: "true"
+            # ── Modelo de ocupación (services/prediction_service) ──
+            # Si no responde, backend-go usa la ocupación actual.
+            - name: PREDICTION_TRANSPORT
+              value: "http"
+            - name: PREDICTION_HTTP_URL
+              value: "http://prediction-svc:8000"
+            - name: PREDICTION_TIMEOUT_SEC
+              value: "2"
             # ── Revocación de tokens compartida (opcional) ──────
             # Sin REDIS_ADDR la revocación (logout / refresh) vive en memoria del
             # pod: válido solo con replicas: 1. Con Redis en el cluster:

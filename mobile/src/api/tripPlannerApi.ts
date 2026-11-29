@@ -21,6 +21,18 @@ export interface RoutePlan {
   total_distance_meters: number;
   transfers: number;
   movements: PlannedMovement[];
+  /** Solo en las rutas recomendadas: la frase para el pasajero. */
+  explanation?: string;
+  /** Solo en las rutas recomendadas: espera estimada en los paraderos, en segundos. */
+  wait_seconds?: number;
+}
+
+/** Prioridades que acepta GET /recommendations/route. */
+export type RoutePriority = 'balanced' | 'fastest' | 'fewest_transfers' | 'least_walking';
+
+interface RecommendationsResponse {
+  routes?: Array<Omit<RoutePlan, 'origin_stop_id' | 'destination_stop_id' | 'wait_seconds'> & { cost?: { wait?: number } }>;
+  cost_weights?: { wait_weight?: number } | null;
 }
 
 export interface WeatherTelemetry {
@@ -35,6 +47,43 @@ export interface WeatherTelemetry {
   status: string;
   latitude: number;
   longitude: number;
+}
+
+/** Camino por las calles de cada tramo, por línea ("L7B") y paraderos. */
+export type RouteShapes = Record<string, { from_stop_id: string; to_stop_id: string; path: [number, number][] }[]>;
+
+/** Recorridos por las calles de las líneas. Es público, como los paraderos del mapa. */
+export async function fetchRouteShapes(): Promise<RouteShapes> {
+  const response = await apiRequest<{ lines?: RouteShapes } | null>('/mapinfo/micro/route-shapes', { auth: false });
+  return response?.lines ?? {};
+}
+
+/** Un tramo del viaje para dibujar en el mapa. */
+export interface TripSegment {
+  mode: 'walk' | 'bus';
+  coordinates: { latitude: number; longitude: number }[];
+}
+
+/**
+ * Los tramos del viaje: en micro siguen las calles de su línea; a pie, y en micro
+ * si no se conoce el camino, van en línea recta entre los paraderos.
+ */
+export function tripSegments(movements: readonly PlannedMovement[], stops: readonly Stop[], shapes: RouteShapes): TripSegment[] {
+  const stopById = new Map(stops.map((stop) => [stop.id, stop]));
+  const segments: TripSegment[] = [];
+  for (const movement of movements) {
+    const from = stopById.get(movement.from_stop_id);
+    const to = stopById.get(movement.to_stop_id);
+    const street = movement.mode === 'bus' && movement.route_id
+      ? shapes[movement.route_id]?.find((leg) => leg.from_stop_id === movement.from_stop_id && leg.to_stop_id === movement.to_stop_id)
+      : undefined;
+    if (street && street.path.length > 1) {
+      segments.push({ mode: movement.mode, coordinates: street.path.map(([latitude, longitude]) => ({ latitude, longitude })) });
+    } else if (from && to) {
+      segments.push({ mode: movement.mode, coordinates: [from, to].map(({ latitude, longitude }) => ({ latitude, longitude })) });
+    }
+  }
+  return segments;
 }
 
 export async function fetchWeatherTelemetry(): Promise<WeatherTelemetry[]> {
@@ -68,6 +117,23 @@ export async function fetchTransitRouteLabels(): Promise<Record<string, string>>
 
 function pathKey(plan: RoutePlan): string {
   return plan.movements.map((movement) => `${movement.mode}:${movement.route_id ?? ''}:${movement.to_stop_id}`).join('|');
+}
+
+/**
+ * Rutas recomendadas por backend-go, ya ordenadas de la más conveniente a la menos:
+ * consideran la ocupación predicha, el clima y el GPS de las micros. Exige sesión.
+ * La espera llega ponderada en el costo; se divide por su peso para tenerla en segundos.
+ */
+export async function fetchRecommendedRoutes(origin: Stop, destination: Stop, priority: RoutePriority): Promise<RoutePlan[]> {
+  const params = new URLSearchParams({ origin_stop: origin.id, destination_stop: destination.id, priority, limit: '3' });
+  const response = await apiRequest<RecommendationsResponse | null>(`/recommendations/route?${params.toString()}`);
+  const waitWeight = response?.cost_weights?.wait_weight ?? 0;
+  return (response?.routes ?? []).map(({ cost, ...route }) => ({
+    ...route,
+    origin_stop_id: origin.id,
+    destination_stop_id: destination.id,
+    wait_seconds: waitWeight > 0 && cost?.wait !== undefined ? Math.round(cost.wait / waitWeight) : undefined,
+  }));
 }
 
 /**

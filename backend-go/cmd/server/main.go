@@ -12,11 +12,13 @@ import (
 	"github.com/Juan-Valdebenito/Taller-de-Integracion-3/backend-go/internal/domain/service"
 	"github.com/Juan-Valdebenito/Taller-de-Integracion-3/backend-go/internal/filestore"
 	"github.com/Juan-Valdebenito/Taller-de-Integracion-3/backend-go/internal/currentweather"
+	"github.com/Juan-Valdebenito/Taller-de-Integracion-3/backend-go/internal/gpsreport"
 	"github.com/Juan-Valdebenito/Taller-de-Integracion-3/backend-go/internal/handler"
 	"github.com/Juan-Valdebenito/Taller-de-Integracion-3/backend-go/internal/infrastructure/grpcclient"
 	"github.com/Juan-Valdebenito/Taller-de-Integracion-3/backend-go/internal/liveoccupancy"
 	"github.com/Juan-Valdebenito/Taller-de-Integracion-3/backend-go/internal/logger"
 	"github.com/Juan-Valdebenito/Taller-de-Integracion-3/backend-go/internal/middleware"
+	"github.com/Juan-Valdebenito/Taller-de-Integracion-3/backend-go/internal/occupancyforecast"
 	"github.com/Juan-Valdebenito/Taller-de-Integracion-3/backend-go/internal/push"
 	"github.com/Juan-Valdebenito/Taller-de-Integracion-3/backend-go/internal/repository"
 	"github.com/Juan-Valdebenito/Taller-de-Integracion-3/backend-go/internal/telemetry"
@@ -141,6 +143,9 @@ func main() {
 	// ── Conectar predictor ML si está configurado ──────────────────────────────
 	// El predictor remoto es opcional. Si no está configurado o falla al
 	// conectarse, OccupancyService conserva su predictor heurístico local.
+	// occupancyModel queda en nil sin modelo: las rutas no usan el heurístico,
+	// porque su variación aleatoria cambiaría la ruta entre una consulta y otra.
+	var occupancyModel occupancyforecast.Predictor
 	if cfg.PredictionTransport != "" {
 		predClient, err := transport.NewPredictionClient(transport.Config{
 			Transport:  transport.TransportType(cfg.PredictionTransport),
@@ -162,6 +167,7 @@ func main() {
 			timeout := time.Duration(cfg.PredictionTimeoutSec) * time.Second
 			mlPredictor := service.NewMLRemotePredictor(predClient, timeout)
 			occupancySvc.SetPredictor(mlPredictor)
+			occupancyModel = mlPredictor
 			log.Info().Str("event", "prediction_client_ready").
 				Str("predictor", mlPredictor.Name()).
 				Str("transport", cfg.PredictionTransport).
@@ -183,7 +189,35 @@ func main() {
 	// cada línea al planificar rutas. Se conecta antes de iniciar el Hub.
 	liveOccupancy := liveoccupancy.NewTracker()
 	hub.SetOccupancyRecorder(liveOccupancy)
+	// Con el modelo, las rutas usan la ocupación que tendrá cada línea en 15 minutos.
+	var routeOccupancy handler.LineOccupancySource = liveOccupancy
+	if occupancyModel != nil {
+		forecaster := occupancyforecast.New(liveOccupancy, occupancyModel, handler.MicroLineID)
+		routeOccupancy = forecaster
+		go forecaster.Run(ctx)
+	}
+	// Las posiciones de las micros reales corrigen los tiempos de las rutas. Sin base
+	// de datos no hay conductores, así que no hace falta el código de sus rutas.
+	microClient, err := grpcclient.NewMicroClient(cfg.MicroGRPCTarget, cfg.MicroAPIKey, cfg.GRPCTimeout)
+	if err != nil {
+		log.Fatal().Err(err).Str("event", "micro_client_failed").Msg("Could not connect to micro service")
+	}
+	defer microClient.Close()
+	var routeCode gpsreport.RouteCode
+	if dbAvailable {
+		codeRoutes := repository.NewRouteRepository(pool)
+		routeCode = func(lookupContext context.Context, routeID string) (string, error) {
+			route, err := codeRoutes.FindByID(lookupContext, routeID)
+			if err != nil || route == nil {
+				return "", err
+			}
+			return route.Code, nil
+		}
+	}
+	positionReporter := gpsreport.NewReporter(microClient, gpsreport.NewLineResolver(handler.MicroLineID, routeCode))
+	hub.SetPositionRecorder(positionReporter)
 	go hub.Run()
+	go positionReporter.Run(ctx)
 
 	wsHandler := ws.NewWSHandler(hub, cfg.JWTSecret, cfg.CORSOrigins).WithRevocation(revStore)
 	// Una empresa solo publica la posición de sus micros, en sus rutas.
@@ -296,17 +330,12 @@ func main() {
 		log.Fatal().Err(err).Str("event", "climate_client_failed").Msg("Could not connect to climate service")
 	}
 	defer climateClient.Close()
-	microClient, err := grpcclient.NewMicroClient(cfg.MicroGRPCTarget, cfg.MicroAPIKey, cfg.GRPCTimeout)
-	if err != nil {
-		log.Fatal().Err(err).Str("event", "micro_client_failed").Msg("Could not connect to micro service")
-	}
-	defer microClient.Close()
 	// Las rutas a la universidad usan la ocupación de las micros en vivo y el clima
 	// actual. El clima se guarda unos minutos, para no consultar clima_service en
 	// cada petición; si falla, las rutas se calculan sin clima.
 	currentWeather := currentweather.NewCache(currentweather.NewProvider(climateClient))
 	grpcProxyH := handler.NewGRPCProxyHandler(climateClient, microClient).
-		WithLineOccupancy(liveOccupancy).
+		WithLineOccupancy(routeOccupancy).
 		WithCurrentWeather(currentWeather)
 
 	// ── Rate limiting de autenticación (por IP) ───────────────

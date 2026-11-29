@@ -2,16 +2,15 @@ import { Marker, Polyline } from 'react-native-maps';
 import { StyleSheet, Text, View } from 'react-native';
 
 import type { Stop } from '../../location/geo';
-import type { RoutePlan } from '../../api/tripPlannerApi';
+import { tripSegments, type RoutePlan } from '../../api/tripPlannerApi';
+import { useRouteShapes } from '../../hooks/useRouteShapes';
 
 export function RecommendedTripLayer({ plan, stops }: { plan: RoutePlan | null; stops: readonly Stop[] }) {
+  const shapes = useRouteShapes();
   if (!plan) return null;
   const byId = new Map(stops.map((stop) => [stop.id, stop]));
-  const ids = [plan.origin_stop_id, ...plan.movements.map((movement) => movement.to_stop_id)];
-  const coordinates = ids
-    .map((id) => byId.get(id))
-    .filter((stop): stop is Stop => Boolean(stop))
-    .map(({ latitude, longitude }) => ({ latitude, longitude }));
+  // La micro va por las calles; la caminata va punteada porque es aproximada.
+  const segments = tripSegments(plan.movements, stops, shapes);
   const origin = byId.get(plan.origin_stop_id);
   const destination = byId.get(plan.destination_stop_id);
   const endpoints = [
@@ -19,7 +18,16 @@ export function RecommendedTripLayer({ plan, stops }: { plan: RoutePlan | null; 
     { stop: destination, label: 'BAJADA', color: '#b91c1c' },
   ];
   return <>
-    {coordinates.length > 1 ? <Polyline coordinates={coordinates} strokeColor="#f97316" strokeWidth={7} zIndex={10} /> : null}
+    {segments.map((segment, index) => (
+      <Polyline
+        key={`${segment.mode}-${index}`}
+        coordinates={segment.coordinates}
+        strokeColor={segment.mode === 'bus' ? '#f97316' : '#38bdf8'}
+        strokeWidth={segment.mode === 'bus' ? 7 : 4}
+        lineDashPattern={segment.mode === 'bus' ? undefined : [6, 9]}
+        zIndex={10}
+      />
+    ))}
     {endpoints.map(({ stop, label, color }) => stop ? (
       <Marker
         key={`${label}-${stop.id}`}

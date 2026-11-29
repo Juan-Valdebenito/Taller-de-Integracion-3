@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { RefreshControl, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -8,7 +8,7 @@ import { Button } from '../components/Button';
 import { Card } from '../components/Card';
 import { ErrorState } from '../components/ErrorState';
 import { PageTitle } from '../components/PageTitle';
-import { makeStyles, radius, spacing, useTheme } from '../theme';
+import { makeStyles, spacing, useTheme } from '../theme';
 import { useSignOut } from '../hooks/useSignOut';
 import { formatLongDate, initials, roleLabel } from '../utils/format';
 
@@ -34,22 +34,40 @@ export function ProfileScreen() {
   const { signingOut, confirmSignOut } = useSignOut();
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const requestId = useRef(0);
 
   const reload = useCallback(async () => {
+    const id = ++requestId.current;
     setRefreshing(true);
     setError(null);
     try {
       await refreshUser();
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : 'No se pudo actualizar el perfil.');
+      if (id === requestId.current) {
+        setError(e instanceof ApiError ? e.message : 'No se pudo actualizar el perfil.');
+      }
     } finally {
-      setRefreshing(false);
+      if (id === requestId.current) setRefreshing(false);
     }
   }, [refreshUser]);
 
   useEffect(() => {
-    reload();
-  }, [reload]);
+    let active = true;
+    const id = ++requestId.current;
+    void Promise.resolve().then(async () => {
+      try {
+        await refreshUser();
+        if (active && id === requestId.current) setError(null);
+      } catch (e) {
+        if (active && id === requestId.current) {
+          setError(e instanceof ApiError ? e.message : 'No se pudo actualizar el perfil.');
+        }
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [refreshUser]);
 
   if (!user) {
     return null;

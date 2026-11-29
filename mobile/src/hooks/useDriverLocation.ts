@@ -59,21 +59,17 @@ export function useDriverLocation(
   const [attempt, setAttempt] = useState(0);
   const createClientRef = useRef(createClient);
   // La micro al día (pasajeros) sin reiniciar el seguimiento cada vez que cambia.
-  const busRef = useRef(trip?.bus ?? null);
-  busRef.current = trip?.bus ?? null;
+  const busRef = useRef<CompanyBus | null>(null);
 
   const busId = trip?.bus.id ?? null;
   const routeId = trip?.route.id ?? null;
 
   useEffect(() => {
-    if (!busId || !routeId) {
-      setStatus('idle');
-      setPosition(null);
-      setLastSentAt(null);
-      setSentCount(0);
-      setError(null);
-      return;
-    }
+    busRef.current = trip?.bus ?? null;
+  }, [trip?.bus]);
+
+  useEffect(() => {
+    if (!busId || !routeId) return;
     let active = true;
     let stopWatching: (() => void) | null = null;
     let previous: TimedPosition | null = null;
@@ -152,6 +148,10 @@ export function useDriverLocation(
   }, [busId, routeId, attempt]);
 
   const retry = useCallback(() => setAttempt((n) => n + 1), []);
+
+  if (!busId || !routeId) {
+    return { status: 'idle', position: null, connection: 'disconnected', lastSentAt: null, sentCount: 0, error: null, retry };
+  }
 
   return { status, position, connection, lastSentAt, sentCount, error, retry };
 }

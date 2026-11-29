@@ -9,6 +9,7 @@ import (
 
 	"github.com/Juan-Valdebenito/Taller-de-Integracion-3/backend-go/internal/domain"
 	"github.com/Juan-Valdebenito/Taller-de-Integracion-3/backend-go/internal/repository"
+	"github.com/Juan-Valdebenito/Taller-de-Integracion-3/backend-go/internal/simulation"
 )
 
 // RouteHandler maneja los endpoints de rutas.
@@ -54,11 +55,19 @@ func (h *RouteHandler) GetByID(c *gin.Context) {
 
 // GetStops godoc
 // GET /api/v1/routes/:id/stops
+// Las líneas simuladas (route-7A, route-7B, route-1C) no están en la base: si no
+// tienen paraderos cargados, se entregan los del simulador, para que el mapa muestre
+// la próxima parada de sus micros.
 func (h *RouteHandler) GetStops(c *gin.Context) {
 	stops, err := h.routeRepo.FindStopsByRouteID(c.Request.Context(), c.Param("id"))
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Error al obtener paradas"})
 		return
+	}
+	if len(stops) == 0 {
+		if simulatedStops, simulated := simulation.RouteStops(c.Param("id")); simulated {
+			stops = simulatedStops
+		}
 	}
 	if stops == nil {
 		stops = []domain.Stop{}
