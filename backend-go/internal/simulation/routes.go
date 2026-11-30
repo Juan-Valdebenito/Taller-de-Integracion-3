@@ -43,10 +43,39 @@ type RouteDefinition struct {
 	BusCount        int // Cantidad de buses simulados en esta ruta
 }
 
+// simulatedBusesPerLine es cuántas micros recorren cada línea. Una vuelta dura
+// entre 62 y 78 minutos: con 3, pasa una cada 20 a 26 minutos por cada paradero.
+const simulatedBusesPerLine = 3
+
 // Routes contiene las líneas 7A, 7B y 1C de Temuco. Sus puntos salen de los tramos
 // por las calles (route_7a_path.go, route_7b_path.go y route_1c_path.go).
 var Routes = []RouteDefinition{
-	{ID: "route-7A", Name: "7A Campus San Francisco – Centro – Campus San Juan Pablo II", Capacity: 45, BusCount: 1},
-	{ID: "route-7B", Name: "7B Portal Temuco – Centro – Campus San Juan Pablo II", Capacity: 45, BusCount: 1},
-	{ID: "route-1C", Name: "1C Portal Temuco – Centro – Barros Arana", Capacity: 40, BusCount: 1},
+	{ID: "route-7A", Name: "7A Campus San Francisco – Centro – Campus San Juan Pablo II", Capacity: 45, BusCount: simulatedBusesPerLine},
+	{ID: "route-7B", Name: "7B Portal Temuco – Centro – Campus San Juan Pablo II", Capacity: 45, BusCount: simulatedBusesPerLine},
+	{ID: "route-1C", Name: "1C Portal Temuco – Centro – Barros Arana", Capacity: 40, BusCount: simulatedBusesPerLine},
+}
+
+// startPosition es dónde parte la micro número busIndex de la línea: el punto y los
+// segundos que ya avanzó desde él. Las micros se reparten por tiempo y no por
+// cantidad de puntos, porque los tramos tienen pocos o muchos puntos según sus
+// calles: así pasan a intervalos parejos.
+func (route *RouteDefinition) startPosition(busIndex int) (waypointIndex int, secondsIntoSegment float64) {
+	if route.BusCount <= 1 || busIndex <= 0 {
+		return 0, 0
+	}
+	if len(route.waypointSeconds) != len(route.Waypoints) {
+		return busIndex * len(route.Waypoints) / route.BusCount, 0
+	}
+	lapSeconds := 0.0
+	for _, seconds := range route.waypointSeconds {
+		lapSeconds += seconds
+	}
+	remainingSeconds := lapSeconds * float64(busIndex) / float64(route.BusCount)
+	for pointIndex, seconds := range route.waypointSeconds {
+		if remainingSeconds < seconds {
+			return pointIndex, remainingSeconds
+		}
+		remainingSeconds -= seconds
+	}
+	return 0, 0
 }

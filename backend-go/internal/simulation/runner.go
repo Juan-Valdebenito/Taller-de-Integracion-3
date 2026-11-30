@@ -59,11 +59,12 @@ func (r *Runner) Start(ctx context.Context) {
 		for i := 0; i < route.BusCount; i++ {
 			busID := fmt.Sprintf("sim-%s-%d", route.ID, i+1)
 
-			// Escalonar posición inicial: los buses se distribuyen
-			// equitativamente a lo largo de los waypoints de la ruta.
-			startIndex := (i * n) / route.BusCount
+			// Escalonar posición inicial: las micros se reparten a lo largo de
+			// la vuelta, a intervalos de tiempo parejos.
+			startIndex, secondsIntoSegment := route.startPosition(i)
 
 			sim := NewBusSimulator(busID, &route, startIndex, r.hub, r.config.TickDuration)
+			sim.segmentElapsed = secondsIntoSegment
 			sim.passengerFlow = r.passengerFlow
 			sim.speedMultiplier = r.config.SpeedMultiplier
 

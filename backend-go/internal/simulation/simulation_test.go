@@ -15,9 +15,9 @@ func TestRoutesHaveCircularSimulationData(t *testing.T) {
 		buses    int
 		capacity int
 	}{
-		"route-7A": {name: "7A", buses: 1, capacity: 45},
-		"route-7B": {name: "7B", buses: 1, capacity: 45},
-		"route-1C": {name: "1C", buses: 1, capacity: 40},
+		"route-7A": {name: "7A", buses: 3, capacity: 45},
+		"route-7B": {name: "7B", buses: 3, capacity: 45},
+		"route-1C": {name: "1C", buses: 3, capacity: 40},
 	}
 
 	if len(Routes) != len(want) {

@@ -189,3 +189,24 @@ func TestBusWaitsAtEachStop(t *testing.T) {
 		}
 	}
 }
+
+// Las micros de una línea parten repartidas en la vuelta: entre una y la siguiente
+// hay exactamente un tercio de la vuelta, aunque sea a mitad de un tramo.
+func TestBusesStartEvenlySpacedInTime(t *testing.T) {
+	for _, route := range Routes {
+		lapSeconds := 0.0
+		startSeconds := make([]float64, len(route.waypointSeconds))
+		for pointIndex, seconds := range route.waypointSeconds {
+			startSeconds[pointIndex] = lapSeconds
+			lapSeconds += seconds
+		}
+		for busIndex := range route.BusCount {
+			wantSeconds := lapSeconds * float64(busIndex) / float64(route.BusCount)
+			pointIndex, secondsIntoSegment := route.startPosition(busIndex)
+			gotSeconds := startSeconds[pointIndex] + secondsIntoSegment
+			if secondsIntoSegment < 0 || secondsIntoSegment >= route.waypointSeconds[pointIndex] || math.Abs(gotSeconds-wantSeconds) > 0.001 {
+				t.Errorf("%s bus %d starts at %.0f s of the lap, want about %.0f s", route.ID, busIndex+1, gotSeconds, wantSeconds)
+			}
+		}
+	}
+}
