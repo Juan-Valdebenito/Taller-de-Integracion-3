@@ -54,11 +54,21 @@ func TestReporterSendsLatestPositionOnce(t *testing.T) {
 	}
 }
 
-// Las micros simuladas, los datos incompletos y las líneas desconocidas no se envían.
-func TestReporterSkipsUselessPositions(t *testing.T) {
+// Las micros simuladas se envían marcadas, para saber cuándo llegan a cada paradero.
+func TestReporterMarksSimulatedBuses(t *testing.T) {
 	sender := &fakeSender{}
 	reporter := newTestReporter(sender)
 	reporter.RecordPosition("sim-route-7B-1", "route-7B", 1, 2)
+	reporter.send(context.Background())
+	if len(sender.requests) != 1 || !sender.requests[0].GetPositions()[0].GetSimulated() {
+		t.Fatalf("requests = %v, want the simulated bus marked", sender.requests)
+	}
+}
+
+// Los datos incompletos y las líneas desconocidas no se envían.
+func TestReporterSkipsUselessPositions(t *testing.T) {
+	sender := &fakeSender{}
+	reporter := newTestReporter(sender)
 	reporter.RecordPosition("", "route-7B", 1, 2)
 	reporter.RecordPosition("bus-1", "", 1, 2)
 	reporter.RecordPosition("bus-2", "otra", 1, 2)

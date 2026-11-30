@@ -52,7 +52,7 @@ func TestBoardingCostByRideState(t *testing.T) {
 		{"caminar no cuesta abordaje", rideState{LastRouteID: "L7B", OnBoard: true}, Edge{ToStopID: "B", RouteID: walkRouteID}, 0},
 	}
 	for _, testCase := range testCases {
-		if cost := boardingCost(testCase.state, testCase.edge, weights); cost != testCase.expectedCost {
+		if cost := boardingCost(testCase.state, "", testCase.edge, weights); cost != testCase.expectedCost {
 			t.Errorf("%s: se esperaba %v y se obtuvo %v", testCase.name, testCase.expectedCost, cost)
 		}
 	}
@@ -153,7 +153,7 @@ func TestBreakdownTotalMatchesBoardingCost(t *testing.T) {
 			expectedTotal := 0.0
 			var state rideState
 			for _, step := range path {
-				expectedTotal += boardingCost(state, step.Edge, weights) + edgeCost(step.Edge, weights)
+				expectedTotal += boardingCost(state, step.From, step.Edge, weights) + edgeCost(step.Edge, weights)
 				state = state.after(step.Edge)
 			}
 			if total := pathCost(path, weights); total != expectedTotal {

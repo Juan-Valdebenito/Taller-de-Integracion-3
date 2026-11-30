@@ -145,6 +145,31 @@ func TestPassengersOnlyMoveAtStops(t *testing.T) {
 	}
 }
 
+// En el paradero los pasajeros bajan y suben de a poco, no todos de golpe, y al
+// salir quedan los que calculó el paradero: los iniciales, más los que subieron,
+// menos los que bajaron.
+func TestPassengersBoardGradually(t *testing.T) {
+	for _, route := range Routes {
+		updates := simulateLap(route)
+		initialPassengers := updates[0].CurrentPassengers
+		largestStep, steps := 0, 0
+		for updateIndex := 1; updateIndex < len(updates); updateIndex++ {
+			previous, current := updates[updateIndex-1], updates[updateIndex]
+			if step := current.CurrentPassengers - previous.CurrentPassengers; step != 0 {
+				steps++
+				largestStep = max(largestStep, max(step, -step))
+			}
+			leavesStop := previous.Speed == 0 && current.Speed > 0
+			if expected := initialPassengers + current.TotalBoardings - current.TotalAlightings; leavesStop && current.CurrentPassengers != expected {
+				t.Fatalf("%s left a stop with %d passengers, want %d", route.ID, current.CurrentPassengers, expected)
+			}
+		}
+		if largestStep > 2 || steps < len(temucoRouteLegs[route.ID]) {
+			t.Fatalf("%s changed passengers %d times, at most %d at once", route.ID, steps, largestStep)
+		}
+	}
+}
+
 // En cada paradero la micro se detiene unos 20 segundos y después sigue.
 func TestBusWaitsAtEachStop(t *testing.T) {
 	for _, route := range Routes {

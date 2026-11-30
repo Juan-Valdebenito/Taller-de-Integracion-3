@@ -29,9 +29,9 @@ func (server *gpsMicroServer) ReportPositions(requestContext context.Context, re
 }
 
 // Las micros publicadas en el Hub llegan a micro_service por gRPC real, con la clave
-// interna y la línea traducida. Las simuladas no.
+// interna y la línea traducida. Las simuladas llegan marcadas.
 func TestGPSReportChain(t *testing.T) {
-	server := &gpsMicroServer{reports: make(chan receivedReport, 1)}
+	server := &gpsMicroServer{reports: make(chan receivedReport, 2)}
 	routeCode := func(_ context.Context, routeID string) (string, error) {
 		return map[string]string{"id-de-la-base": "7B"}[routeID], nil
 	}
@@ -45,18 +45,27 @@ func TestGPSReportChain(t *testing.T) {
 	hub.PublishInternal(ws.BusLocationData{BusID: "sim-1", RouteID: "route-7B", Latitude: -38.7, Longitude: -72.6})
 	hub.PublishInternal(ws.BusLocationData{BusID: "bus-1", RouteID: "id-de-la-base", Latitude: -38.71, Longitude: -72.61})
 
-	select {
-	case report := <-server.reports:
-		positions := report.request.GetPositions()
-		if len(positions) != 1 || positions[0].GetBusId() != "bus-1" || positions[0].GetRouteId() != "L7B" ||
-			positions[0].GetLatitude() != -38.71 || positions[0].GetLongitude() != -72.61 ||
-			time.Since(time.UnixMilli(positions[0].GetUnixMillis())) > time.Minute {
-			t.Fatalf("positions = %v", positions)
+	// Las dos pueden llegar en el mismo envío o en dos seguidos.
+	received := map[string]*microv1.BusPosition{}
+	for len(received) < 2 {
+		select {
+		case report := <-server.reports:
+			if len(report.keys) != 1 || report.keys[0] != "clave-de-prueba" {
+				t.Fatalf("received %d keys, want only the configured one", len(report.keys))
+			}
+			for _, position := range report.request.GetPositions() {
+				received[position.GetBusId()] = position
+			}
+		case <-time.After(3 * gpsreport.SendInterval):
+			t.Fatalf("received %v, want both buses", received)
 		}
-		if len(report.keys) != 1 || report.keys[0] != "clave-de-prueba" {
-			t.Fatalf("received %d keys, want only the configured one", len(report.keys))
-		}
-	case <-time.After(3 * gpsreport.SendInterval):
-		t.Fatal("no report arrived")
+	}
+	real, simulated := received["bus-1"], received["sim-1"]
+	if real == nil || real.GetRouteId() != "L7B" || real.GetSimulated() || real.GetLatitude() != -38.71 || real.GetLongitude() != -72.61 ||
+		time.Since(time.UnixMilli(real.GetUnixMillis())) > time.Minute {
+		t.Fatalf("real bus = %v", real)
+	}
+	if simulated == nil || simulated.GetRouteId() != "L7B" || !simulated.GetSimulated() {
+		t.Fatalf("simulated bus = %v", simulated)
 	}
 }

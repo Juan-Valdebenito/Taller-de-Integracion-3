@@ -20,12 +20,13 @@ func (server *microGRPCServer) RecommendRoutes(_ context.Context, request *micro
 	if graph == nil {
 		return nil, status.Error(codes.Unavailable, "graph is not loaded")
 	}
-	return answerWithObservedTimes(graph, request, server.service.currentObservedTimes(graph))
+	observed := server.service.currentObservedTimes(graph)
+	return answerWithLiveData(graph, request, observed, server.service.currentArrivals(withObservedTimes(graph, observed)))
 }
 
 // answerRecommendRoutes responde una petición con los tiempos oficiales.
 func answerRecommendRoutes(graph *TransitGraph, request *microv1.RecommendRoutesRequest) (*microv1.RecommendRoutesResponse, error) {
-	return answerWithObservedTimes(graph, request, ObservedTimes{})
+	return answerWithLiveData(graph, request, ObservedTimes{}, nil)
 }
 
 // answerWithObservedTimes responde una petición gRPC con el grafo indicado, corregido
@@ -34,11 +35,18 @@ func answerRecommendRoutes(graph *TransitGraph, request *microv1.RecommendRoutes
 // vuelven como status de gRPC, con el código documentado en el proto y el mensaje
 // que dice qué corregir.
 func answerWithObservedTimes(graph *TransitGraph, request *microv1.RecommendRoutesRequest, observed ObservedTimes) (*microv1.RecommendRoutesResponse, error) {
+	return answerWithLiveData(graph, request, observed, nil)
+}
+
+// answerWithLiveData agrega a los tiempos del GPS cuándo llega cada micro a cada
+// paradero, para la primera espera del pasajero.
+func answerWithLiveData(graph *TransitGraph, request *microv1.RecommendRoutesRequest, observed ObservedTimes, arrivals BusArrivals) (*microv1.RecommendRoutesResponse, error) {
 	routeRequest, err := recommendationRequestFromProto(request)
 	if err != nil {
 		return nil, status.Error(codes.InvalidArgument, err.Error())
 	}
 	routeRequest.HeadwaySeconds = observed.HeadwaySeconds
+	routeRequest.Arrivals = arrivals
 	paths, err := planRecommendations(withObservedTimes(graph, observed), routeRequest)
 	if err != nil {
 		return nil, status.Error(recommendationErrorCode(err), err.Error())
@@ -77,6 +85,8 @@ type recommendationRequest struct {
 	Weather *WeatherConditions
 	// HeadwaySeconds es cada cuánto pasa cada línea según el GPS; puede venir vacío.
 	HeadwaySeconds map[string]int
+	// Arrivals es cuándo pasa cada micro por cada paradero; puede venir vacío.
+	Arrivals BusArrivals
 }
 
 // recommendationRequestFromProto traduce la petición gRPC. Solo falla si las

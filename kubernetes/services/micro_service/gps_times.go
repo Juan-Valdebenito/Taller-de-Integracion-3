@@ -38,6 +38,9 @@ type GPSPosition struct {
 	BusID, RouteID      string
 	Latitude, Longitude float64
 	Time                time.Time
+	// Simulated indica una micro del simulador: sirve para saber cuándo llega a un
+	// paradero, pero no para aprender tiempos, porque usa los oficiales.
+	Simulated bool
 }
 
 // segmentKey es un tramo de una línea entre dos paraderos seguidos.
@@ -57,6 +60,7 @@ type busProgress struct {
 	// isConfirmed indica que ya pasó por dos paraderos seguidos de su línea. Antes,
 	// podría ir por la calzada contraria, junto a un paradero que no es el suyo.
 	isConfirmed bool
+	simulated   bool
 }
 
 // GPSTimes convierte posiciones en tiempos observados. Es seguro usarlo desde
@@ -97,7 +101,7 @@ func (times *GPSTimes) Record(graph *TransitGraph, position GPSPosition) bool {
 	if !known || progress.routeID != position.RouteID || position.Time.Sub(progress.lastSeenAt) > maxGPSGap {
 		progress = busProgress{routeID: position.RouteID}
 	}
-	progress.lastSeenAt = position.Time
+	progress.lastSeenAt, progress.simulated = position.Time, position.Simulated
 	if stopID := nearestLineStop(graph, stopIDs, position, progress.lastStopID); stopID != "" {
 		times.arrive(graph, &progress, stopID, position.Time)
 	}
@@ -118,10 +122,16 @@ func (times *GPSTimes) arrive(graph *TransitGraph, progress *busProgress, stopID
 	segment, isNext := lineSegment(graph, progress.routeID, progress.lastStopID, stopID)
 	if !isNext {
 		// Pasa junto a un paradero que no es el siguiente. Si todavía no está
-		// confirmada, su punto de partida pudo ser falso.
-		if !progress.isConfirmed {
-			progress.lastStopID, progress.arrivedAt = stopID, arrivedAt
+		// confirmada, su punto de partida pudo ser falso. Si su línea terminaba en el
+		// paradero anterior, como la 7A, empezó otra vuelta: se sigue desde aquí.
+		if _, lineContinues := lineEdgeFrom(graph, progress.routeID, progress.lastStopID); !progress.isConfirmed || !lineContinues {
+			progress.lastStopID, progress.arrivedAt, progress.isConfirmed = stopID, arrivedAt, false
 		}
+		return
+	}
+	// Las micros simuladas solo avanzan: no enseñan tiempos ni intervalos.
+	if progress.simulated {
+		progress.lastStopID, progress.arrivedAt, progress.isConfirmed = stopID, arrivedAt, true
 		return
 	}
 	key := segmentKey{progress.routeID, progress.lastStopID, stopID}

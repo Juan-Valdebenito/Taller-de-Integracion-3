@@ -1499,7 +1499,9 @@ Estos valores son supuestos del equipo.
 
 - Una micro se mide desde que pasa por dos paraderos seguidos de su línea. Así no
   cuenta una que va por la calzada contraria.
-- Las micros simuladas (`sim-`) no se envían: usan los tiempos oficiales o acelerados.
+- Las micros simuladas (`sim-`) se envían marcadas como simuladas: sirven para la
+  espera hasta la próxima micro, pero no enseñan tiempos ni intervalos, porque usan
+  los oficiales o acelerados.
 - Si el envío falla, se registra `gps_report_failed` una vez y las rutas mantienen lo
   que sabían hasta que venza.
 - Una posición inválida se ignora sin rechazar las demás. Más de 500 dan
@@ -1511,6 +1513,36 @@ Limitaciones: los tiempos están en la memoria de `micro_service`, así que se p
 al reiniciarlo y cada réplica tiene los suyos. Solo reflejan la última hora, no la
 historia por día y hora. No se usan en las rutas a la universidad ni en
 `/routes/plan`.
+
+### Espera hasta la próxima micro
+
+En la **primera subida**, la espera ya no es la mitad del intervalo: es lo que falta
+para que pase la próxima micro de esa línea por el paradero (`bus_arrivals.go`).
+
+1. Cada micro se sigue por el **último paradero de su línea** por el que pasó, no por
+   la calle en que va. Así se respeta el sentido: una 7B de vuelta por Manuel
+   Rodríguez, a una cuadra de Diego Portales, tiene que dar la vuelta por Portal antes
+   de llegar a Diego Portales de ida.
+2. Solo cuentan las micros **confirmadas**, que pasaron por dos paraderos seguidos de
+   su línea, y con señal en los últimos 5 minutos.
+3. Desde ese paradero se suman los tramos de la línea, con los tiempos corregidos por
+   el GPS, y se resta lo que la micro ya avanzó.
+4. Se cuenta lo que camina el pasajero antes de subir: si una micro pasa antes de que
+   llegue al paradero, se usa la siguiente.
+
+```text
+7B confirmada en Campus San Francisco hace 60 s. Hasta Diego Portales hay 300 s:
+la próxima 7B pasa por Diego Portales en 300 − 60 = 240 s (4 min)
+```
+
+| Caso | Espera |
+|---|---|
+| Hay una micro de la línea que llega después que el pasajero | Hasta esa micro |
+| No hay micros confirmadas, o todas pasan antes | La espera promedio de siempre |
+| Transbordos | La espera promedio: no se sabe cuándo llega el pasajero |
+
+Si una línea termina en un paradero, como la 7A en Manuel Rodríguez, y la micro sigue
+a otro de su línea, el seguimiento empieza otra vuelta desde ahí, sin confirmar.
 
 ## Despliegue
 
@@ -1716,6 +1748,7 @@ go test ./...
 | Errores HTTP de recomendaciones | Cada estado, sin detalles internos y nunca 401 por la clave interna |
 | Ruta de recomendaciones | Con sesión responde 200; sin ella, 401 sin llamar a `micro_service` |
 | Cadena de recomendaciones | De la petición HTTP a gRPC real y de vuelta: datos en vivo, errores, cancelación y 20 pasajeros a la vez |
+| Espera hasta la próxima micro | El sentido de ida y vuelta, micros sin confirmar o sin señal, micros simuladas que no enseñan tiempos, el final de la 7A, la próxima micro después de la caminata, y que las rutas sigan ordenadas en toda la red |
 | Tiempos con GPS | Los promedios a mano, qué lecturas se ignoran, que venzan en una hora y que la búsqueda siga coincidiendo con la fuerza bruta |
 | Posiciones por red | Del Hub a gRPC real con la clave y la línea traducida, sin micros simuladas, y cómo cambian la recomendación |
 | Migraciones | Pares y numeración, igualdad con los scripts iniciales, base vacía, base existente con sus datos, varias réplicas y una migración con errores. Las de base necesitan `TEST_DATABASE_URL` |

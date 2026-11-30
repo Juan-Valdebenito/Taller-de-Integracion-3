@@ -23,6 +23,7 @@ func (routeRequest recommendationRequest) preferences() RoutePreferences {
 func (routeRequest recommendationRequest) costWeights() CostWeights {
 	weights := preferenceCostWeights(routeRequest.preferences(), routeRequest.LineOccupancy, routeRequest.Weather)
 	weights.HeadwaySeconds = routeRequest.HeadwaySeconds
+	weights.Arrivals = routeRequest.Arrivals
 	return weights
 }
 

@@ -66,6 +66,15 @@ func routesBetweenEndpoints(graph *TransitGraph, start, end routeEndpoint, limit
 	if start.StopID == end.StopID {
 		return nil
 	}
+	// Con micros en vivo, la primera espera depende de cuándo llega el pasajero a
+	// cada paradero: la búsqueda lo necesita, porque no lleva la cuenta del tiempo.
+	if len(weights.Arrivals) > 0 {
+		startWalkSeconds := 0
+		if start.Walk != nil {
+			startWalkSeconds = start.Walk.Edge.BaseTimeSec
+		}
+		weights.walkArrivals = walkArrivalSeconds(graph, start.StopID, startWalkSeconds)
+	}
 	paths := cheapestAlternativePaths(graph, start.StopID, end.StopID, limit, weights)
 	routes := make([][]pathStep, 0, len(paths))
 	for _, path := range paths {

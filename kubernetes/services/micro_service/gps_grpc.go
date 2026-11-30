@@ -45,11 +45,21 @@ func (times *GPSTimes) recordReported(graph *TransitGraph, positions []*microv1.
 		if times.Record(graph, GPSPosition{
 			BusID: position.GetBusId(), RouteID: position.GetRouteId(),
 			Latitude: position.GetLatitude(), Longitude: position.GetLongitude(), Time: positionTime,
+			Simulated: position.GetSimulated(),
 		}) {
 			accepted++
 		}
 	}
 	return accepted
+}
+
+// currentArrivals son las llegadas de las micros a cada paradero en este momento.
+// graph debe tener los tiempos corregidos. Sin registro no hay llegadas.
+func (service *Server) currentArrivals(graph *TransitGraph) BusArrivals {
+	if service.gpsTimes == nil {
+		return nil
+	}
+	return service.gpsTimes.Arrivals(graph, time.Now())
 }
 
 // currentObservedTimes son los tiempos del GPS en este momento. Sin registro no hay

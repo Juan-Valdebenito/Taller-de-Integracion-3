@@ -27,6 +27,9 @@ type BusSimulator struct {
 	lastFlow        service.PassengerFlowResult
 	// dwellRemaining es cuánto le falta a la micro detenida en un paradero.
 	dwellRemaining float64
+	// Pasajeros que todavía deben bajar y subir en el paradero actual. Se reparten
+	// en la detención, para que no cambien todos de golpe.
+	pendingAlightings, pendingBoardings int
 }
 
 const (
@@ -88,6 +91,7 @@ func (s *BusSimulator) tick() {
 	n := len(wps)
 
 	if s.dwellRemaining > 0 {
+		s.movePassengersAtStop()
 		stop, next := wps[s.index], wps[(s.index+1)%n]
 		s.publish(s.locationData(stop.Lat, stop.Lng, calcHeading(stop.Lat, stop.Lng, next.Lat, next.Lng), 0))
 		s.dwellRemaining -= s.tickDur.Seconds() * s.speedMultiplier
@@ -127,13 +131,35 @@ func (s *BusSimulator) tick() {
 			s.passengers = s.lastFlow.CurrentPassengers
 		}
 		// Solo las líneas con paraderos definidos se detienen; en las demás todos
-		// los puntos cuentan como paradero.
+		// los puntos cuentan como paradero. Al detenerse, los pasajeros bajan y
+		// suben de a poco durante la detención.
 		if s.routeDef.stopWaypoints != nil && s.routeDef.isStop(s.index) {
+			if s.passengerFlow != nil {
+				s.passengers += s.lastFlow.Alightings - s.lastFlow.Boardings
+				s.pendingAlightings, s.pendingBoardings = s.lastFlow.Alightings, s.lastFlow.Boardings
+			}
 			s.dwellRemaining, s.segmentElapsed = stopDwellSeconds, 0
 			return
 		}
 		segmentDuration = s.segmentDurationSeconds(s.index)
 	}
+}
+
+// movePassengersAtStop baja y sube una parte de los pasajeros pendientes: primero
+// bajan y después suben, repartidos en los ticks que quedan de la detención. En el
+// último tick termina con todos.
+func (s *BusSimulator) movePassengersAtStop() {
+	ticksLeft := int(math.Ceil(s.dwellRemaining / (s.tickDur.Seconds() * s.speedMultiplier)))
+	pending := s.pendingAlightings + s.pendingBoardings
+	if pending == 0 || ticksLeft < 1 {
+		return
+	}
+	people := (pending + ticksLeft - 1) / ticksLeft
+	alighting := min(people, s.pendingAlightings)
+	boarding := min(people-alighting, s.pendingBoardings)
+	s.passengers += boarding - alighting
+	s.pendingAlightings -= alighting
+	s.pendingBoardings -= boarding
 }
 
 // locationData es lo que se publica de la micro en una posición.

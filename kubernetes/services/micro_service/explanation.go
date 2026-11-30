@@ -26,11 +26,13 @@ type routeSummary struct {
 func summarizeRoute(path []pathStep, weights CostWeights) routeSummary {
 	summary := routeSummary{}
 	passenger := rideState{}
+	walkedSeconds := 0
 	for _, step := range path {
 		if step.Edge.RouteID == walkRouteID {
 			summary.walkMeters += step.Edge.DistanceM
+			walkedSeconds += step.Edge.BaseTimeSec
 		} else if needsBoarding(passenger, step.Edge) {
-			summary.waitSeconds += weights.waitSeconds(step.Edge.RouteID)
+			summary.waitSeconds += weights.boardingWaitSeconds(passenger, step.From, step.Edge.RouteID, walkedSeconds)
 			lineName := passengerLineName(step.Edge.RouteID)
 			if lineCount := len(summary.lineNames); lineCount == 0 || summary.lineNames[lineCount-1] != lineName {
 				summary.lineNames = append(summary.lineNames, lineName)

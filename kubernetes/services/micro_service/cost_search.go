@@ -117,7 +117,7 @@ func searchCheapestPathFrom(graph *TransitGraph, start costSearchState, to strin
 		}
 		for _, edge := range graph.Edges[item.state.StopID] {
 			nextState := costSearchState{StopID: edge.ToStopID, Ride: item.state.Ride.after(edge)}
-			candidateCost := item.cost + boardingCost(item.state.Ride, edge, weights) + edgeCost(edge, weights)
+			candidateCost := item.cost + boardingCost(item.state.Ride, item.state.StopID, edge, weights) + edgeCost(edge, weights)
 			bestCost, seen := bestCosts[nextState]
 			if !seen || candidateCost < bestCost {
 				bestCosts[nextState] = candidateCost

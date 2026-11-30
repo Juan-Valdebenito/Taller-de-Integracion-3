@@ -18,8 +18,9 @@ const (
 	SendInterval = 5 * time.Second
 	// maxPositionsPerReport es el límite de micro_service.
 	maxPositionsPerReport = 500
-	// simulatedBusPrefix es el de las micros del simulador. Usan los tiempos
-	// oficiales, o acelerados, así que no informan nada sobre el tráfico.
+	// simulatedBusPrefix es el de las micros del simulador. Se envían marcadas:
+	// micro_service las usa para saber cuándo llegan a cada paradero, pero no para
+	// aprender tiempos, porque usan los oficiales o acelerados.
 	simulatedBusPrefix = "sim-"
 )
 
@@ -56,7 +57,7 @@ func NewReporter(sender Sender, resolveLine LineResolver) *Reporter {
 // RecordPosition guarda una posición. Nunca bloquea: lo llama el Hub, que además
 // reparte los mensajes del mapa.
 func (reporter *Reporter) RecordPosition(busID, routeID string, latitude, longitude float64) {
-	if busID == "" || routeID == "" || strings.HasPrefix(busID, simulatedBusPrefix) {
+	if busID == "" || routeID == "" {
 		return
 	}
 	reporter.mutex.Lock()
@@ -97,6 +98,7 @@ func (reporter *Reporter) send(sendContext context.Context) {
 		}
 		positions = append(positions, &microv1.BusPosition{
 			BusId: busID, RouteId: lineID, Latitude: position.latitude, Longitude: position.longitude, UnixMillis: position.receivedAt.UnixMilli(),
+			Simulated: strings.HasPrefix(busID, simulatedBusPrefix),
 		})
 	}
 	if len(positions) == 0 {

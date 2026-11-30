@@ -34,6 +34,12 @@ type CostWeights struct {
 	// HeadwaySeconds es cada cuánto pasa una línea según el GPS de esta consulta. Las
 	// líneas que no aparecen usan el intervalo supuesto.
 	HeadwaySeconds map[string]int
+	// Arrivals es cuándo pasa cada micro por cada paradero. Con él, la primera
+	// espera es hasta la próxima micro y no la mitad del intervalo.
+	Arrivals BusArrivals
+	// walkArrivals es cuándo llega el pasajero a pie a cada paradero desde el inicio
+	// de la búsqueda. Solo lo usa la búsqueda, que no lleva la cuenta del tiempo.
+	walkArrivals map[string]int
 }
 
 // configuredCostWeights parte con los valores de respaldo y se reemplaza al
@@ -118,11 +124,11 @@ func (state rideState) after(edge Edge) rideState {
 // distinta a la anterior, también se suma la penalización por transbordo.
 // Bajarse, caminar y volver a la misma línea exige esperar, pero no es un
 // cambio de línea, igual que en countTransfers.
-func boardingCost(state rideState, edge Edge, weights CostWeights) float64 {
+func boardingCost(state rideState, fromStopID string, edge Edge, weights CostWeights) float64 {
 	if !needsBoarding(state, edge) {
 		return 0
 	}
-	cost := waitCost(edge.RouteID, weights)
+	cost := float64(weights.boardingWaitSeconds(state, fromStopID, edge.RouteID, weights.walkArrivals[fromStopID])) * weights.WaitWeight
 	if changesLine(state, edge) {
 		cost += weights.TransferPenaltySeconds
 	}
@@ -164,9 +170,22 @@ func expectedWaitSeconds(routeID string) int {
 	return headwaySeconds(routeID) / 2
 }
 
-// waitCost es el costo de esperar una micro de la línea indicada.
+// waitCost es el costo de la espera promedio de una línea, sin micros en vivo.
 func waitCost(routeID string, weights CostWeights) float64 {
 	return float64(weights.waitSeconds(routeID)) * weights.WaitWeight
+}
+
+// boardingWaitSeconds es la espera para subirse a una línea en un paradero. En la
+// primera subida, si se sabe dónde van las micros, es hasta la próxima que pasa
+// después de que llega el pasajero (en arrivalSeconds). Si no, y en los
+// transbordos, es la espera promedio.
+func (weights CostWeights) boardingWaitSeconds(state rideState, stopID, routeID string, arrivalSeconds int) int {
+	if state.LastRouteID == "" {
+		if wait, known := weights.Arrivals.waitFrom(routeID, stopID, arrivalSeconds); known {
+			return wait
+		}
+	}
+	return weights.waitSeconds(routeID)
 }
 
 // waitSeconds es la espera de una línea: la mitad del intervalo observado con GPS
@@ -234,13 +253,16 @@ func pathCostBreakdown(path []pathStep, weights CostWeights) CostBreakdown {
 func pathCostBreakdownFrom(path []pathStep, weights CostWeights, initialState rideState) CostBreakdown {
 	var breakdown CostBreakdown
 	state := initialState
+	// walkedSeconds es lo que camina el pasajero antes de su primera micro.
+	walkedSeconds := 0
 	for _, step := range path {
 		if step.Edge.RouteID == walkRouteID {
 			breakdown.Walk += baseWalkCost(step.Edge, weights)
 			breakdown.Weather += weatherCost(step.Edge, weights)
+			walkedSeconds += step.Edge.BaseTimeSec
 		} else {
 			if needsBoarding(state, step.Edge) {
-				breakdown.Wait += waitCost(step.Edge.RouteID, weights)
+				breakdown.Wait += float64(weights.boardingWaitSeconds(state, step.From, step.Edge.RouteID, walkedSeconds)) * weights.WaitWeight
 			}
 			if changesLine(state, step.Edge) {
 				breakdown.Transfer += weights.TransferPenaltySeconds
