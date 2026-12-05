@@ -79,6 +79,11 @@ type Config struct {
 	// movimiento sea visible en desarrollo sin alterar los tiempos base.
 	SimulationSpeedMultiplier float64
 
+	// SimulationStartTime es la hora "HH:MM" (hora de Chile) en que parte la
+	// simulación, para probar por ejemplo la hora punta con 07:30. Vacío usa
+	// la hora real.
+	SimulationStartTime string
+
 	// ── Revocación de tokens (RevocationStore) ─────────────────────────────
 	// RedisAddr es la ruta host:port del Redis compartido del cluster
 	// (ej. "redis-svc.student-jvaldebenito.svc.cluster.local:6379").
@@ -170,6 +175,7 @@ func Load() *Config {
 		SimulationEnabled:         getEnvBool("SIMULATION_ENABLED", false),
 		SimulationTickMs:          getEnvInt("SIMULATION_TICK_MS", 2000),
 		SimulationSpeedMultiplier: getEnvFloat("SIMULATION_SPEED_MULTIPLIER", 1),
+		SimulationStartTime:       strings.TrimSpace(os.Getenv("SIMULATION_START_TIME")),
 
 		// Revocación de tokens
 		RedisAddr:     getEnv("REDIS_ADDR", ""),

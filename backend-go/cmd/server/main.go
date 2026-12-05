@@ -248,9 +248,18 @@ func main() {
 	// La simulación usa el mismo Hub que los datos reales para que el cliente
 	// consuma un solo protocolo en desarrollo y en producción.
 	if cfg.SimulationEnabled {
+		// Una hora de inicio mal escrita no debe botar el servidor: se avisa y la
+		// simulación parte en la hora real.
+		simulationClock, clockErr := simulation.NewSimulationClock(cfg.SimulationStartTime, cfg.SimulationSpeedMultiplier)
+		if clockErr != nil {
+			log.Warn().Err(clockErr).Str("event", "simulation_start_time_invalid").
+				Msg("Invalid SIMULATION_START_TIME; using the real time")
+			simulationClock = nil
+		}
 		simRunner := simulation.NewRunner(hub, simulation.RunnerConfig{
 			TickDuration:    time.Duration(cfg.SimulationTickMs) * time.Millisecond,
 			SpeedMultiplier: cfg.SimulationSpeedMultiplier,
+			Clock:           simulationClock,
 		})
 		go simRunner.Start(ctx)
 		log.Info().Str("event", "simulation_started").

@@ -19,7 +19,13 @@ type RunnerConfig struct {
 	// SpeedMultiplier acelera o ralentiza el reloj del recorrido sin cambiar
 	// los tiempos base del grafo. Es útil para visualizar la simulación local.
 	SpeedMultiplier float64
+	// Clock es la hora dentro de la simulación. Si es nil, parte en la hora real
+	// y avanza a SpeedMultiplier.
+	Clock *SimulationClock
 }
+
+// clockLogInterval es cada cuánto tiempo real se informa la hora simulada.
+const clockLogInterval = time.Minute
 
 // Runner orquesta todos los buses simulados de todas las rutas.
 // Cada bus corre en su propia goroutine con un ticker independiente.
@@ -27,6 +33,7 @@ type Runner struct {
 	hub           *ws.Hub
 	config        RunnerConfig
 	passengerFlow *service.PassengerFlowService
+	clock         *SimulationClock
 }
 
 // NewRunner crea un Runner configurado listo para iniciar la simulación.
@@ -37,11 +44,37 @@ func NewRunner(hub *ws.Hub, config RunnerConfig) *Runner {
 	if config.SpeedMultiplier <= 0 {
 		config.SpeedMultiplier = 1
 	}
+	clock := config.Clock
+	if clock == nil {
+		// Con hora vacía el reloj nunca falla.
+		clock, _ = NewSimulationClock("", config.SpeedMultiplier)
+	}
 
 	return &Runner{
 		hub:           hub,
 		config:        config,
 		passengerFlow: service.NewPassengerFlowService(),
+		clock:         clock,
+	}
+}
+
+// Clock devuelve la hora dentro de la simulación.
+func (r *Runner) Clock() *SimulationClock { return r.clock }
+
+// logSimulatedTime informa la hora simulada cada clockLogInterval, para poder
+// seguir en el log en qué parte del día va la simulación.
+func (r *Runner) logSimulatedTime(ctx context.Context) {
+	ticker := time.NewTicker(clockLogInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			log.Info().Str("event", "simulation_clock").
+				Str("simulated_time", r.clock.Now().Format("15:04")).
+				Msg("Simulated time")
+		}
 	}
 }
 
@@ -93,7 +126,11 @@ func (r *Runner) Start(ctx context.Context) {
 	}
 
 	log.Info().Str("event", "simulation_ready").Int("buses", totalBuses).
-		Int("routes", len(Routes)).Msg("Simulation buses active")
+		Int("routes", len(Routes)).
+		Str("simulated_time", r.clock.Now().Format("15:04")).
+		Float64("speed_multiplier", r.config.SpeedMultiplier).
+		Msg("Simulation buses active")
+	go r.logSimulatedTime(ctx)
 	<-ctx.Done()
 	log.Info().Str("event", "simulation_stopped").Msg("Simulation stopped")
 }
