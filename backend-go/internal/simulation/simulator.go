@@ -2,6 +2,7 @@ package simulation
 
 import (
 	"context"
+	"hash/fnv"
 	"math"
 	"math/rand"
 	"time"
@@ -46,8 +47,7 @@ const (
 // startIndex permite escalonar los buses en distintas posiciones iniciales
 // de la ruta para que no salgan todos del mismo punto.
 func NewBusSimulator(busID string, route *RouteDefinition, startIndex int, hub *ws.Hub, tickDur time.Duration) *BusSimulator {
-	src := rand.NewSource(time.Now().UnixNano() + int64(len(busID)))
-	rng := rand.New(src)
+	rng := rand.New(rand.NewSource(busRandomSeed(busID, time.Now())))
 
 	// Pasajeros iniciales aleatorios entre 8 y 28.
 	initialPassengers := 8 + rng.Intn(20)
@@ -66,6 +66,16 @@ func NewBusSimulator(busID string, route *RouteDefinition, startIndex int, hub *
 		rng:             rng,
 		publish:         hub.PublishInternal,
 	}
+}
+
+// busRandomSeed da a cada micro su propia secuencia de azar. Antes la semilla era
+// la hora más el largo del ID; como todas se crean en el mismo instante y sus
+// IDs miden lo mismo, todas sacaban los mismos números. Ahora se mezcla un hash
+// del ID, distinto para cada micro aunque se creen a la vez.
+func busRandomSeed(busID string, createdAt time.Time) int64 {
+	idHash := fnv.New64a()
+	_, _ = idHash.Write([]byte(busID))
+	return createdAt.UnixNano() ^ int64(idHash.Sum64())
 }
 
 // Run ejecuta el loop de simulación. Debe llamarse como goroutine.

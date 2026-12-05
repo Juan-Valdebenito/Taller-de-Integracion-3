@@ -202,7 +202,7 @@ func TestBusesStartEvenlySpacedInTime(t *testing.T) {
 		}
 		for busIndex := range route.BusCount {
 			wantSeconds := lapSeconds * float64(busIndex) / float64(route.BusCount)
-			pointIndex, secondsIntoSegment := route.startPosition(busIndex)
+			pointIndex, secondsIntoSegment := route.startPosition(busIndex, 0)
 			gotSeconds := startSeconds[pointIndex] + secondsIntoSegment
 			if secondsIntoSegment < 0 || secondsIntoSegment >= route.waypointSeconds[pointIndex] || math.Abs(gotSeconds-wantSeconds) > 0.001 {
 				t.Errorf("%s bus %d starts at %.0f s of the lap, want about %.0f s", route.ID, busIndex+1, gotSeconds, wantSeconds)

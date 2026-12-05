@@ -59,18 +59,24 @@ var Routes = []RouteDefinition{
 // segundos que ya avanzó desde él. Las micros se reparten por tiempo y no por
 // cantidad de puntos, porque los tramos tienen pocos o muchos puntos según sus
 // calles: así pasan a intervalos parejos.
-func (route *RouteDefinition) startPosition(busIndex int) (waypointIndex int, secondsIntoSegment float64) {
-	if route.BusCount <= 1 || busIndex <= 0 {
+//
+// lineOffset (de 0 a 1) corre todas las micros de la línea esa fracción del
+// intervalo entre micros. Sirve para que líneas que parten del mismo paradero,
+// como la 7B y la 1C en Portal Temuco, no salgan a la vez.
+func (route *RouteDefinition) startPosition(busIndex int, lineOffset float64) (waypointIndex int, secondsIntoSegment float64) {
+	busCount := max(route.BusCount, 1)
+	lapFraction := (float64(busIndex) + lineOffset) / float64(busCount)
+	if lapFraction <= 0 {
 		return 0, 0
 	}
 	if len(route.waypointSeconds) != len(route.Waypoints) {
-		return busIndex * len(route.Waypoints) / route.BusCount, 0
+		return int(lapFraction*float64(len(route.Waypoints))) % len(route.Waypoints), 0
 	}
 	lapSeconds := 0.0
 	for _, seconds := range route.waypointSeconds {
 		lapSeconds += seconds
 	}
-	remainingSeconds := lapSeconds * float64(busIndex) / float64(route.BusCount)
+	remainingSeconds := lapSeconds * lapFraction
 	for pointIndex, seconds := range route.waypointSeconds {
 		if remainingSeconds < seconds {
 			return pointIndex, remainingSeconds

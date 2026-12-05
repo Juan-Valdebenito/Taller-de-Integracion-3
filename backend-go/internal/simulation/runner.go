@@ -89,16 +89,19 @@ func (r *Runner) logSimulatedTime(ctx context.Context) {
 // Los IDs tienen el formato "sim-{routeID}-{n}" para distinguirlos de buses reales.
 func (r *Runner) Start(ctx context.Context) {
 	totalBuses := 0
-	for _, route := range Routes {
+	for routeOrder, route := range Routes {
 		route := route // captura de variable para closure
 		n := len(route.Waypoints)
+		// Cada línea parte corrida una fracción distinta del intervalo entre
+		// micros, para que las que comparten paradero no salgan juntas.
+		lineOffset := float64(routeOrder) / float64(len(Routes))
 
 		for i := 0; i < route.BusCount; i++ {
 			busID := fmt.Sprintf("sim-%s-%d", route.ID, i+1)
 
 			// Escalonar posición inicial: las micros se reparten a lo largo de
 			// la vuelta, a intervalos de tiempo parejos.
-			startIndex, secondsIntoSegment := route.startPosition(i)
+			startIndex, secondsIntoSegment := route.startPosition(i, lineOffset)
 
 			sim := NewBusSimulator(busID, &route, startIndex, r.hub, r.config.TickDuration)
 			sim.segmentElapsed = secondsIntoSegment
