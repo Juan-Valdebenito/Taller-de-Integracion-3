@@ -3,6 +3,7 @@ package simulation
 import (
 	"context"
 	"fmt"
+	"math"
 	"time"
 
 	"github.com/Juan-Valdebenito/Taller-de-Integracion-3/backend-go/internal/domain/service"
@@ -71,8 +72,11 @@ func (r *Runner) logSimulatedTime(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
+			simulatedNow := r.clock.Now()
 			log.Info().Str("event", "simulation_clock").
-				Str("simulated_time", r.clock.Now().Format("15:04")).
+				Str("simulated_time", simulatedNow.Format("15:04")).
+				Str("traffic_level", string(TrafficLevelAt(simulatedNow))).
+				Float64("travel_time_factor", math.Round(TravelTimeFactor(simulatedNow)*100)/100).
 				Msg("Simulated time")
 		}
 	}
@@ -100,6 +104,7 @@ func (r *Runner) Start(ctx context.Context) {
 			sim.segmentElapsed = secondsIntoSegment
 			sim.passengerFlow = r.passengerFlow
 			sim.speedMultiplier = r.config.SpeedMultiplier
+			sim.clock = r.clock
 
 			// Añadir pequeño delay entre buses de la misma ruta para evitar
 			// que todos hagan su primer tick exactamente al mismo tiempo.
@@ -128,6 +133,7 @@ func (r *Runner) Start(ctx context.Context) {
 	log.Info().Str("event", "simulation_ready").Int("buses", totalBuses).
 		Int("routes", len(Routes)).
 		Str("simulated_time", r.clock.Now().Format("15:04")).
+		Str("traffic_level", string(TrafficLevelAt(r.clock.Now()))).
 		Float64("speed_multiplier", r.config.SpeedMultiplier).
 		Msg("Simulation buses active")
 	go r.logSimulatedTime(ctx)

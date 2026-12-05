@@ -4,6 +4,8 @@ import (
 	"math"
 	"testing"
 	"time"
+
+	ws "github.com/Juan-Valdebenito/Taller-de-Integracion-3/backend-go/internal/websocket"
 )
 
 // weekdayAt arma una hora del miércoles 2 de diciembre de 2026.
@@ -70,5 +72,50 @@ func TestTrafficLevelAt(t *testing.T) {
 		if gotLevel := TrafficLevelAt(testCase.moment); gotLevel != testCase.wantLevel {
 			t.Errorf("a las %s esperaba tráfico %s, obtuve %s", testCase.moment.Format("15:04"), testCase.wantLevel, gotLevel)
 		}
+	}
+}
+
+// speedAt hace andar una micro de prueba a una hora fija y devuelve la
+// velocidad que informa en movimiento y la latitud a la que llega.
+func speedAt(t *testing.T, startTime string) (speedKmh, reachedLatitude float64) {
+	t.Helper()
+	route := &RouteDefinition{
+		ID:                   "traffic-route",
+		Capacity:             20,
+		Waypoints:            []Waypoint{{Lat: 0, Lng: 0}, {Lat: 0.01, Lng: 0}},
+		SegmentTravelSeconds: []int{100, 100},
+	}
+	// El reloj real no avanza: la hora simulada queda fija en startTime.
+	fixedRealTime := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
+	clock, err := newSimulationClockAt(startTime, 1, func() time.Time { return fixedRealTime })
+	if err != nil {
+		t.Fatal(err)
+	}
+	simulator := NewBusSimulator("traffic-bus", route, 0, nil, 10*time.Second)
+	simulator.clock = clock
+	var lastUpdate ws.BusLocationData
+	simulator.publish = func(data ws.BusLocationData) { lastUpdate = data }
+
+	for range 5 {
+		simulator.tick()
+	}
+	return lastUpdate.Speed, lastUpdate.Latitude
+}
+
+func TestBusIsSlowerAtPeakHourThanAtNight(t *testing.T) {
+	peakSpeed, peakLatitude := speedAt(t, "08:00")
+	nightSpeed, nightLatitude := speedAt(t, "03:00")
+
+	if peakSpeed >= nightSpeed {
+		t.Fatalf("en hora punta la micro debe ir más lenta: punta %.1f km/h, noche %.1f km/h", peakSpeed, nightSpeed)
+	}
+	if peakLatitude >= nightLatitude {
+		t.Fatalf("en el mismo tiempo la micro debe avanzar menos en hora punta: punta %.5f, noche %.5f", peakLatitude, nightLatitude)
+	}
+	// Con el tiempo base del tramo (100 s para ~1,1 km) iría a unos 40 km/h;
+	// el factor de las 8:00 (1,45) la deja en unos 27,6 km/h.
+	wantPeakSpeed := haversineMeters(0, 0, 0.01, 0) / (100 * weekdayTravelTimeFactors[8]) * 3.6
+	if math.Abs(peakSpeed-wantPeakSpeed) > 0.1 {
+		t.Fatalf("velocidad en punta: esperaba %.1f km/h, obtuve %.1f km/h", wantPeakSpeed, peakSpeed)
 	}
 }

@@ -30,6 +30,9 @@ type BusSimulator struct {
 	// Pasajeros que todavía deben bajar y subir en el paradero actual. Se reparten
 	// en la detención, para que no cambien todos de golpe.
 	pendingAlightings, pendingBoardings int
+	// clock es la hora simulada que define el tráfico. Sin reloj, los tramos
+	// tardan su tiempo base.
+	clock *SimulationClock
 }
 
 const (
@@ -100,8 +103,8 @@ func (s *BusSimulator) tick() {
 
 	curr := wps[s.index]
 	next := wps[(s.index+1)%n]
-	segmentDuration := s.segmentDurationSeconds(s.index)
-	progress := s.segmentElapsed / segmentDuration
+	segmentDuration := s.trafficAdjustedDurationSeconds(s.index)
+	progress := math.Min(1, s.segmentElapsed/segmentDuration)
 	latitude := curr.Lat + (next.Lat-curr.Lat)*progress
 	longitude := curr.Lng + (next.Lng-curr.Lng)*progress
 
@@ -141,8 +144,19 @@ func (s *BusSimulator) tick() {
 			s.dwellRemaining, s.segmentElapsed = stopDwellSeconds, 0
 			return
 		}
-		segmentDuration = s.segmentDurationSeconds(s.index)
+		segmentDuration = s.trafficAdjustedDurationSeconds(s.index)
 	}
+}
+
+// trafficAdjustedDurationSeconds es lo que tarda el tramo con el tráfico de la
+// hora simulada: el tiempo base por el factor de esa hora. Así, en hora punta
+// la micro avanza más lento y la velocidad que informa baja.
+func (s *BusSimulator) trafficAdjustedDurationSeconds(index int) float64 {
+	baseDuration := s.segmentDurationSeconds(index)
+	if s.clock == nil {
+		return baseDuration
+	}
+	return baseDuration * TravelTimeFactor(s.clock.Now())
 }
 
 // movePassengersAtStop baja y sube una parte de los pasajeros pendientes: primero
